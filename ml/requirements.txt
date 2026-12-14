@@ -1,0 +1,13 @@
+# Training pipeline (python -m ml.train). Install on top of backend/requirements.txt:
+#   pip install -r ml/requirements.txt
+numpy==2.4.6
+scikit-learn==1.9.1
+skl2onnx==1.21.0
+onnx==1.23.2
+onnxruntime==1.32.0
+# notebook
+nbformat==5.11.1
+nbclient==0.11.0
+ipykernel==7.4.0
+# feature extraction from real face images (UNBC-McMaster); same FaceLandmarker model as the bedside app
+mediapipe==1.4.0

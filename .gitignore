@@ -1,0 +1,21 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.db
+backend/audio_cache/
+node_modules/
+dist/
+*.pem
+bedside/public/mediapipe/
+bedside/public/models/
+demo/*.mp4
+demo/*.webm
+
+# ML: extracted UNBC features fall under the UNBC licence; never commit them
+ml/artifacts/*.npz
+demo/*.mov
+demo/*.m4v
+.ipynb_checkpoints/
+*.tsbuildinfo

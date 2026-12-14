@@ -1,0 +1,218 @@
+﻿# SilentSignal
+
+Bedside pain-detection support for non-verbal patients (dementia, post-stroke, ventilated).
+Face, voice and movement are analysed **on the bedside device**; only numeric scores and cue
+labels reach the server, which fuses them into a 0–10 discomfort score and a partial PAINAD,
+and alerts nurses with a plain-language reason.
+
+> **Decision support only, not a diagnosis. Video and audio stay on the bedside device.**
+
+## Quick start
+
+Needs Python 3.11+ and Node 20+.
+
+```powershell
+cd silentsignal
+npm run setup     # once: Python venv + packages, npm packages, MediaPipe models, .env
+npm run dev       # API + ward dashboard + bedside app, labelled logs, Ctrl+C stops all three
+```
+
+Then open the **ward dashboard** at http://localhost:5173 and the **bedside app** at
+http://localhost:5174. On macOS/Linux, `make setup` / `make dev` do the same.
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | starts all three; a service already running on its port is reused |
+| `npm run dev -- --https` | bedside app over HTTPS so a **phone** on the same Wi-Fi can use its camera |
+| `npm run demo` | all three, plus the scripted night shift replayed on a loop from a fresh ward |
+| `npm test` | backend tests, bedside scoring tests, type-check + build of both web apps |
+
+Gemini and ElevenLabs are optional: add `GEMINI_API_KEY`, `ELEVENLABS_API_KEY` and
+`ELEVENLABS_VOICE_ID` to `.env` and restart. Without them, alerts use template sentences and the
+browser's own voice. The startup banner shows which are on.
+
+## Running the stage demo
+
+1. **Before going on stage:** `npm run dev`, then in a second terminal
+   `.\.venv\Scripts\python -m backend.demo_replay --fresh`. `--fresh` wipes readings, alerts,
+   nurse feedback, calibrated baselines and threshold changes from rehearsals (beds and
+   patients stay), and open dashboards update at once.
+2. On the dashboard click **Sound off → Sound on** (browsers need one click before audio) and,
+   optionally, **Notify me**.
+3. The story runs about 2 minutes, all 4 beds, focused on Bed 4 (Mr. R, post-stroke, aphasic):
+   grimace at 02:10 → moaning + restless left hand → **alert "likely pain 7/10"** with the reason and
+   cue chips → the presenter clicks **Confirm pain** (or add `--auto-feedback`) → the score settles to about 2/10 by 02:30.
+4. Switch the alert language to தமிழ் or हिन्दी, open Bed 4 for the timeline and **"Why did this fire?"**,
+   and click **Write shift summary**.
+5. Live part: bedside app → *Camera + mic* (or *Demo video* with a recorded clip, see
+   [demo/README.md](demo/README.md)) → *Calibrate baseline* → frown and moan.
+
+Keep `--speed` at 1 on stage: the 20-second sustain rule runs on real time.
+
+## Status
+
+| Phase | Part | State |
+|---|---|---|
+| 1 | Backend, fusion engine, tests, seed data, demo replay | ✅ |
+| 2 | Nurse/doctor dashboard (ward view, alerts, timeline, feedback) | ✅ |
+| 3 | Bedside PWA: on-device face score → backend → dashboard, HTTPS on LAN | ✅ |
+| 4 | Voice (Web Audio) + motion (PoseLandmarker) scores, demo video mode | ✅ |
+| 5 | Gemini reasons, ElevenLabs voice, Tamil/Hindi, all with fallbacks | ✅ |
+| 6 | Shift summary, fresh demo reset, one-command setup/run/test | ✅ |
+| – | Optional `ml/` classifier on blendshape vectors: LOSO CV, ONNX + browser export, bedside flag | ✅ pipeline; needs licensed UNBC data for a real model ([ml/README.md](ml/README.md)) |
+
+Tests: 64 backend (fusion, API, Gemini and ElevenLabs paths with the network mocked), 10 ML
+pipeline (run when `ml/requirements.txt` is installed) and 40 bedside (face, voice, motion
+scoring, trained-model runtime).
+
+## How it fits together
+
+```
+ Bedside phone (PWA)                          Laptop / server                     Nurse dashboard
+ ┌──────────────────────────┐   every 2 s    ┌──────────────────────────┐  WS   ┌──────────────────┐
+ │ camera → MediaPipe face  │  scores + cue  │ FastAPI /signals         │──────▶│ ward tiles, alert│
+ │        → MediaPipe pose  │  labels only   │ fusion: baseline z-score │       │ panel, timeline, │
+ │ mic → Web Audio features │ ─────────────▶ │ weights, EMA, PAINAD,    │       │ shift summary    │
+ │ (video/audio stay here)  │                │ sustained-alert rule     │◀──────│ confirm/dismiss  │
+ └──────────────────────────┘                │ → reason (Gemini|template)│ REST │ (adjusts the bed │
+                                             │ → voice (ElevenLabs|browser)     │  threshold)      │
+                                             └──────────────────────────┘       └──────────────────┘
+```
+
+## Layout
+
+```
+silentsignal/
+  package.json, Makefile  one-command setup / dev / demo / test (scripts/*.mjs)
+  backend/            FastAPI + SQLAlchemy (SQLite) + WebSocket hub
+    fusion.py         pure fusion engine (baseline z-scores, weights, EMA, PAINAD, alert rule, feedback)
+    reasons.py        Gemini reasons in en/ta/hi in one call → per-language template fallback; shift summary
+    tts.py            ElevenLabs audio, cached → null = browser speechSynthesis
+    model_adapter.py  confirm_pain_level(features): rules by default, Adaption endpoint slot
+    alerting.py       creates the alert instantly (template), upgrades it in the background
+    runtime.py        per-bed live state + WebSocket hub
+    routes/           signals, beds, alerts
+    seed.py           4 fictional patients
+    demo_replay.py    feeds demo/scenario_night_shift.json into /signals
+    tests/            pytest
+  bedside/            Vite + React + TS PWA: on-device face/voice/motion scoring (src/scoring, src/monitor.ts)
+  dashboard/          Vite + React + TS dashboard (src/components, store.tsx = live WebSocket state)
+  demo/               scenario JSON, recording guide (actor videos are not committed)
+  scripts/            dev.mjs (launcher), setup.mjs, check.mjs
+  ml/                 optional pain classifier: data.py (UNBC + synthetic), train.py (LOSO), export.py, notebook
+```
+
+## Ward dashboard
+
+- **Ward view:** 4 bed tiles: live 0–10 score, colour state (settled < 4, watch 4–threshold,
+  alert), a 10-minute trace with the threshold dashed, face/voice/motion bars, PAINAD partial, last alert.
+- **Alerts panel:** newest first, chime + ElevenLabs or browser voice, reason, cue chips with
+  durations, optional note, **Confirm pain** / **Dismiss**. A dismissal raises that bed's threshold, visible on its tile.
+- **Languages:** EN / தமிழ் / हिन्दी switch the reason, spoken alert and shift summary. If the
+  device has no Tamil or Hindi voice and there's no ElevenLabs key, the alert is read in English and the card says so.
+- **Bed page** (`#/bed/4`): pain timeline (15 min / 1 h / 8 h) with alert markers and nurse
+  actions, gaps where there was no signal, **"Why did this fire?"** per signal, and the
+  **shift summary for rounds**: average, peak and alert counts, the handover text, and *Copy for handover*.
+- Works on a phone as the nurse's view (`http://<laptop-IP>:5173`). System notifications use the
+  browser Notifications API; a `TODO(FCM)` in `notify.ts` marks where push would go.
+
+## Bedside app
+
+**Phone setup:** phones only give camera access to HTTPS pages. `npm run dev -- --https` uses a
+self-signed certificate, so Chrome on Android warns the first time: tap *Advanced → Proceed*.
+The page calls the backend through the same origin (`/api` is proxied to `localhost:8000`), so
+only the laptop needs to reach the backend. If Windows Firewall prompts for Node.js, allow it on
+private networks. For a trusted certificate use `mkcert` or a tunnel such as
+`cloudflared tunnel --url https://localhost:5174`. *Add to Home screen* installs it: full screen,
+portrait, screen kept on, reopens offline.
+
+**Face** (`src/scoring/face.ts`): MediaPipe FaceLandmarker (52 blendshapes, GPU with CPU
+fallback) at about 12 fps maps blendshapes to the PSPI pain action units (AU4 brow lowering,
+AU6/7 eye squeeze, AU9/10 nose wrinkle / upper lip raise, AU43 eyes held shut > 0.5 s), weights in
+`src/scoring/painConfig.ts`. A smile damps the score (same cheek/eye muscles; PAINAD scores
+smiling 0). No face → "face not visible", never "no pain".
+
+**Voice** (`src/scoring/voice.ts`): Web Audio analyser with the browser's noise suppression and
+auto-gain off (they erase moans). The first 30 s learn the room's noise floor. A 2-s window is
+*moaning* when loud, voiced, low-pitched sound runs ≥ 0.6 s (speech is choppier), and
+*crying/shouting* when voiced sound is ≥ 30 dB above the room and loud in absolute terms. The score
+grows the longer it lasts. A YAMNet classifier can replace this later (TODO in the file).
+If the mic is refused, monitoring continues with face + motion.
+
+**Motion** (`src/scoring/motion.ts`): PoseLandmarker lite at ~5 fps. Wrist/elbow speed and
+irregularity per side, normalised by shoulder width → "restless left hand"; shoulder movement →
+"restless upper body"; one hand still on the torso while the other moves → "guarding right arm".
+Limbs MediaPipe is only guessing (visibility < 0.8 or off-frame) are ignored.
+
+**Demo video mode:** on the start screen choose *Demo video*, then a clip from `demo/` or any
+video file. It goes through exactly the same face, pose and voice pipeline, with a DEMO badge.
+
+Also: face/pose overlay toggle, *Calibrate baseline (60 s)*, low-light and face-not-visible
+warnings, and a comfort message in EN/தமிழ்/हिन्दी.
+
+## API
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/signals` | bedside payload every 2 s (unknown fields rejected, so no media can slip in) |
+| GET | `/beds` · `/beds/{id}` | ward view: live score, colour state, sparkline, last alert |
+| GET | `/beds/{id}/timeline?hours=8` | score points + alerts + nurse actions |
+| POST | `/beds/{id}/calibrate` | `{"action":"start"\|"finish"\|"cancel"}` baseline capture |
+| GET | `/beds/{id}/shift-summary?lang=en` | Gemini (or template) handover summary + stats |
+| GET | `/alerts?status=open` | alerts |
+| POST | `/alerts/{id}/feedback` | `{"action":"confirm"\|"dismiss","note":"..."}` |
+| GET | `/alerts/{id}/reason?lang=ta` | reason in en / ta / hi |
+| POST | `/alerts/{id}/audio?lang=hi` | ElevenLabs URL or `null` (use speechSynthesis) |
+| POST | `/demo/reset[?fresh=true]` | clear live fusion state; `fresh` also wipes history and learning |
+| WS | `/ws/dashboard` | `snapshot`, `score`, `alert`, `alert_updated`, `feedback`, `calibration`, `demo_reset` |
+
+Interactive docs: http://localhost:8000/docs
+
+## Fusion (clinical mapping)
+
+- **Baseline:** during calibration, mean/std per signal; afterwards `z = (x-mean)/max(std,0.05)`
+  is squashed with a logistic so z=2 (2 SD above this patient's own resting state) maps to 0.5.
+- **Weights:** face 0.5, voice 0.25, motion 0.25, renormalised when a signal is missing.
+- **Score:** 0–10, EMA-smoothed (α 0.35 at 2 s ticks).
+- **Partial PAINAD (3 of 5 items):** facial expression ← face, negative vocalisation ← voice,
+  body language ← motion, each 0–2. Breathing and consolability are not measured and are flagged for a nurse check.
+- **Alert:** score ≥ threshold (6) sustained 20 s, 5 min cooldown per bed; carries the cues and durations.
+- **Learning:** Dismiss raises that bed's threshold by 0.5 (up to +2) and nudges its baselines
+  toward the false-alarm level. Confirm leaves both unchanged. Every change is logged.
+
+## Reasons, voice and languages
+
+- An alert is shown **immediately** with template reasons in all three languages; Gemini
+  rewording and ElevenLabs audio arrive a moment later and update the card.
+- **One Gemini call** returns English, Tamil and Hindi plus a single suggested check
+  (reposition / assess pain relief / check device or dressing), enforced by a JSON schema, so
+  all three cards agree. Timeout 4 s; thinking kept off on 2.5-flash so replies aren't cut short.
+- Each language is checked separately and falls back to its template on its own if it is empty,
+  too long, or mentions drugs, doses or a diagnosis (checked in English, Tamil and Hindi script).
+- English audio is made up front; Tamil/Hindi audio when a nurse first plays it. Cached by text hash.
+
+## Privacy and safety
+
+- `/signals` accepts only scores, short cue labels and optional numeric feature dicts (`extra="forbid"`).
+- Gemini receives only structured cues, durations, scores and the bed number: never images,
+  audio, or the patient's name, age or condition (also for the shift summary).
+- ElevenLabs receives only the alert sentence. The model adapter receives numeric feature vectors only.
+- All seeded patients are fictional. Demo clips are git-ignored: consenting actors only.
+
+## Running pieces by hand
+
+```powershell
+.\.venv\Scripts\python -m uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
+cd dashboard; npm run dev          # :5173 (VITE_API_URL overrides the API address)
+cd bedside;   npm run dev          # :5174, or npm run dev:https
+.\.venv\Scripts\python -m backend.demo_replay [--fresh] [--auto-feedback] [--loop]
+.\.venv\Scripts\python -m backend.seed --reset   # drop and re-create the database
+```
+
+## Troubleshooting
+
+- **"port already in use"**: `npm run dev` reuses a service already on its port; stop the other copy to restart it.
+- **Phone camera blocked**: the page must be HTTPS (`--https`) or localhost.
+- **No sound on the dashboard**: click *Sound on* once per page load.
+- **Alert fires late in the demo**: run the replay at `--speed 1`.
+- **Scores look off after rehearsals**: `demo_replay --fresh` clears calibrations and learned thresholds.

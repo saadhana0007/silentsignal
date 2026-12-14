@@ -1,0 +1,14 @@
+{
+  "name": "silentsignal",
+  "private": true,
+  "description": "Bedside pain-detection support for non-verbal patients. Decision support, not a diagnosis.",
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "dev": "node scripts/dev.mjs",
+    "demo": "node scripts/dev.mjs --demo",
+    "test": "node scripts/check.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

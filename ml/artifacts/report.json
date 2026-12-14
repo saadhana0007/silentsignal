@@ -1,0 +1,145 @@
+{
+  "created": "2026-12-14T23:08:37",
+  "data": {
+    "source": "synthetic",
+    "synthetic": true,
+    "frames": 24000,
+    "subjects": 25,
+    "class_counts": {
+      "none": 19414,
+      "mild": 2823,
+      "strong": 1763
+    },
+    "no_pain_share": 0.809,
+    "seed": 0
+  },
+  "validation": "leave-one-subject-out, predictions pooled across folds",
+  "classes": [
+    "none",
+    "mild",
+    "strong"
+  ],
+  "cv": {
+    "logreg": {
+      "macro_f1": 0.8331,
+      "f1": {
+        "none": 0.939,
+        "mild": 0.6498,
+        "strong": 0.9105
+      },
+      "confusion": [
+        [
+          17391,
+          2023,
+          0
+        ],
+        [
+          238,
+          2395,
+          190
+        ],
+        [
+          0,
+          131,
+          1632
+        ]
+      ],
+      "per_subject_macro_f1": {
+        "mean": 0.8589,
+        "std": 0.1408
+      }
+    },
+    "mlp": {
+      "macro_f1": 0.8616,
+      "f1": {
+        "none": 0.9616,
+        "mild": 0.7191,
+        "strong": 0.904
+      },
+      "confusion": [
+        [
+          18314,
+          1100,
+          0
+        ],
+        [
+          361,
+          2301,
+          161
+        ],
+        [
+          0,
+          176,
+          1587
+        ]
+      ],
+      "per_subject_macro_f1": {
+        "mean": 0.8733,
+        "std": 0.1105
+      }
+    },
+    "baseline_majority": {
+      "macro_f1": 0.2981,
+      "f1": {
+        "none": 0.8944,
+        "mild": 0.0,
+        "strong": 0.0
+      },
+      "confusion": [
+        [
+          19414,
+          0,
+          0
+        ],
+        [
+          2823,
+          0,
+          0
+        ],
+        [
+          1763,
+          0,
+          0
+        ]
+      ],
+      "per_subject_macro_f1": {
+        "mean": 0.2976,
+        "std": 0.0147
+      }
+    },
+    "baseline_au_sum": {
+      "macro_f1": 0.7982,
+      "f1": {
+        "none": 0.9286,
+        "mild": 0.5788,
+        "strong": 0.8871
+      },
+      "confusion": [
+        [
+          17413,
+          1958,
+          43
+        ],
+        [
+          676,
+          2046,
+          101
+        ],
+        [
+          0,
+          243,
+          1520
+        ]
+      ],
+      "per_subject_macro_f1": {
+        "mean": 0.7808,
+        "std": 0.0824
+      }
+    }
+  },
+  "chosen": "mlp",
+  "parity_max_abs_diff": {
+    "json_vs_sklearn": 2.6859890993380375e-05,
+    "onnx_vs_sklearn": 3.814697265625e-06
+  }
+}

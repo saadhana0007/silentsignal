@@ -1,0 +1,36 @@
+"""Runtime settings, read once from environment / .env (never hardcode keys)."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+BACKEND_DIR = Path(__file__).resolve().parent
+load_dotenv(ROOT_DIR / ".env")
+
+
+def _env(name: str, default: str = "") -> str:
+    return os.getenv(name, default).strip()
+
+
+@dataclass(frozen=True)
+class Settings:
+    database_url: str = field(default_factory=lambda: _env("DATABASE_URL", f"sqlite:///{ROOT_DIR / 'silentsignal.db'}"))
+    gemini_api_key: str = field(default_factory=lambda: _env("GEMINI_API_KEY"))
+    gemini_model: str = field(default_factory=lambda: _env("GEMINI_MODEL", "gemini-2.5-flash"))
+    elevenlabs_api_key: str = field(default_factory=lambda: _env("ELEVENLABS_API_KEY"))
+    elevenlabs_voice_id: str = field(default_factory=lambda: _env("ELEVENLABS_VOICE_ID"))
+    elevenlabs_model: str = field(default_factory=lambda: _env("ELEVENLABS_MODEL", "eleven_multilingual_v2"))
+    adaption_endpoint: str = field(default_factory=lambda: _env("ADAPTION_ENDPOINT"))
+    adaption_api_key: str = field(default_factory=lambda: _env("ADAPTION_API_KEY"))
+    alert_threshold: float = field(default_factory=lambda: float(_env("ALERT_THRESHOLD", "6.0")))
+    alert_sustain_s: float = field(default_factory=lambda: float(_env("ALERT_SUSTAIN_S", "20")))
+    alert_cooldown_s: float = field(default_factory=lambda: float(_env("ALERT_COOLDOWN_S", "300")))
+    cors_origins: list[str] = field(default_factory=lambda: [o.strip() for o in _env("CORS_ORIGINS", "*").split(",") if o.strip()])
+    audio_dir: Path = BACKEND_DIR / "audio_cache"
+
+
+settings = Settings()
