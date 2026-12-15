@@ -26,6 +26,10 @@ class Settings:
     elevenlabs_model: str = field(default_factory=lambda: _env("ELEVENLABS_MODEL", "eleven_multilingual_v2"))
     adaption_endpoint: str = field(default_factory=lambda: _env("ADAPTION_ENDPOINT"))
     adaption_api_key: str = field(default_factory=lambda: _env("ADAPTION_API_KEY"))
+    # Set → ADAPTION_ENDPOINT is an OpenAI-compatible base URL (e.g. https://api.together.xyz/v1)
+    # and this is the fine-tuned model's id. Empty → ADAPTION_ENDPOINT takes {"features": …} directly.
+    adaption_model: str = field(default_factory=lambda: _env("ADAPTION_MODEL"))
+    adaption_timeout_s: float = field(default_factory=lambda: float(_env("ADAPTION_TIMEOUT_S", "4")))
     alert_threshold: float = field(default_factory=lambda: float(_env("ALERT_THRESHOLD", "6.0")))
     alert_sustain_s: float = field(default_factory=lambda: float(_env("ALERT_SUSTAIN_S", "20")))
     alert_cooldown_s: float = field(default_factory=lambda: float(_env("ALERT_COOLDOWN_S", "300")))

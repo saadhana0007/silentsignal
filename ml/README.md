@@ -84,3 +84,31 @@ or add `?facemodel=on` to the bedside URL (`?facemodel=off` forces the rules). W
 - the payload carries `trained_model: 1` in the face features, so the server knows which scorer produced it;
 - a model stamped `synthetic: true` shows a *Synthetic face model · demo only* badge;
 - a missing or malformed file means the app falls back to the rules and logs why. It never crashes.
+
+## Adaption fine-tuned pain-level model
+
+When an alert fires, the server asks a pain-level model for a second opinion (none / mild / strong
++ confidence), shown on the alert in the bed timeline. By default simple rules answer; a model
+fine-tuned on Adaption can answer instead.
+
+1. Build the training data (synthetic, in the exact text the server sends at run time):
+   ```
+   .venv\Scripts\python -m ml.adaption_dataset          # ml/artifacts/adaption/train.jsonl + val.jsonl
+   ```
+   Chat format (`system` / `user` / `assistant`); the answer is one line of JSON,
+   `{"level": "strong", "confidence": 0.9}`. On the validation set the plain rules agree with the
+   labels 82% of the time, so that is the number to beat. Smiles, talking, eating, coughs and
+   fidgeting are the look-alikes the model should learn to call "none".
+2. In Adaption, upload `train.jsonl` (and `val.jsonl` for evaluation) and fine-tune a small
+   instruct model. A small model is enough and keeps answers fast.
+3. Deploy it and put its details in `.env`, then restart the server:
+   ```
+   ADAPTION_ENDPOINT=https://api.together.xyz/v1   # the OpenAI-compatible base URL it is served on
+   ADAPTION_API_KEY=...
+   ADAPTION_MODEL=your-fine-tuned-model-id
+   ```
+   `/health` then shows `"adaption_model": true`. The model only ever receives numbers. If it is
+   slow (over `ADAPTION_TIMEOUT_S`, default 4 s), down or gives an unusable answer, the rules answer
+   instead and the alert is never held up for longer than that.
+
+**Synthetic data: demo only.** The model learns the scenarios we wrote, not real patients.

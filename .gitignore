@@ -19,3 +19,4 @@ demo/*.mov
 demo/*.m4v
 .ipynb_checkpoints/
 *.tsbuildinfo
+ml/artifacts/adaption/
