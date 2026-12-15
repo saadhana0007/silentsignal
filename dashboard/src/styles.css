@@ -329,3 +329,14 @@ a { color: inherit; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .bed--red::after { opacity: 0.9; }
 }
+
+/* ---------------------------------------------------------------- alert settings bar */
+.alertbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  margin: 12px 24px 0; padding: 12px 16px; border-radius: var(--r-md);
+  border: 1px solid var(--watch); background: rgb(232 176 75 / 0.08); color: var(--text-dim);
+}
+.alertbar strong { color: var(--watch); }
+.btn--watch { background: var(--watch); border-color: var(--watch); color: #2a1d05; font-weight: 700; white-space: nowrap; }
+.btn--watch:hover { background: #f0c26c; }
+@media (max-width: 720px) { .alertbar { margin: 10px 14px 0; } }

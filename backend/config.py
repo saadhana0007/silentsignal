@@ -29,6 +29,10 @@ class Settings:
     alert_threshold: float = field(default_factory=lambda: float(_env("ALERT_THRESHOLD", "6.0")))
     alert_sustain_s: float = field(default_factory=lambda: float(_env("ALERT_SUSTAIN_S", "20")))
     alert_cooldown_s: float = field(default_factory=lambda: float(_env("ALERT_COOLDOWN_S", "300")))
+    ntfy_topic: str = field(default_factory=lambda: _env("NTFY_TOPIC"))
+    ntfy_server: str = field(default_factory=lambda: _env("NTFY_SERVER", "https://ntfy.sh"))
+    ntfy_token: str = field(default_factory=lambda: _env("NTFY_TOKEN"))
+    dashboard_url: str = field(default_factory=lambda: _env("DASHBOARD_URL"))
     cors_origins: list[str] = field(default_factory=lambda: [o.strip() for o in _env("CORS_ORIGINS", "*").split(",") if o.strip()])
     audio_dir: Path = BACKEND_DIR / "audio_cache"
 

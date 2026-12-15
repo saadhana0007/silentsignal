@@ -1,7 +1,7 @@
 /* Face pain score from MediaPipe blendshapes — pure functions, unit-tested.
    Runs on the bedside device; only the resulting numbers and cue labels are sent. */
 import {
-  CUE_LABEL, CUE_MIN, CUE_WINDOW_FRACTION, EYE_CLOSED_RAW, EYE_CLOSURE_HOLD_MS, MIN_VISIBLE_FRACTION, RANGES,
+  CUE_LABEL, CUE_MIN, CUE_WINDOW_FRACTION, EYE_CLOSED_RAW, FACE_FULL_SUM, EYE_CLOSURE_HOLD_MS, MIN_VISIBLE_FRACTION, RANGES,
   SMILE_HIDES_CUES_ABOVE, SMILE_SUPPRESSION, WEIGHTS, type Range,
 } from "./painConfig";
 
@@ -85,7 +85,7 @@ export function scoreFrame(aus: AUs): FaceFrame {
     { key: "mouthStretch", value: aus.mouthStretch, label: CUE_LABEL.mouthStretch },
     { key: "jawOpen", value: aus.jawOpen, label: CUE_LABEL.jawOpen },
   ];
-  const pspi = clip01(groups.reduce((s, g) => s + WEIGHTS[g.key] * g.value, 0));
+  const pspi = clip01(groups.reduce((s, g) => s + WEIGHTS[g.key] * g.value, 0) / FACE_FULL_SUM);
   const score = pspi * (1 - SMILE_SUPPRESSION * aus.smile);
   const smiling = aus.smile >= SMILE_HIDES_CUES_ABOVE;
   const cues = groups

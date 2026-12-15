@@ -95,8 +95,17 @@ export async function speakAlert(alert: Alert, lang: Lang): Promise<SpokenWith> 
   return speakWithBrowser(alert, lang);
 }
 
+/** Browsers only offer notifications on HTTPS or localhost; a phone on http://192.168… gets none. */
 export function notificationsSupported(): boolean {
-  return "Notification" in window;
+  return "Notification" in window && window.isSecureContext;
+}
+
+export type NotifyState = "on" | "off" | "blocked" | "unsupported";
+
+export function notifyState(wanted: boolean): NotifyState {
+  if (!notificationsSupported()) return "unsupported";
+  if (Notification.permission === "denied") return "blocked";
+  return wanted && Notification.permission === "granted" ? "on" : "off";
 }
 
 export async function enableNotifications(): Promise<boolean> {
@@ -105,17 +114,44 @@ export async function enableNotifications(): Promise<boolean> {
   return (await Notification.requestPermission()) === "granted";
 }
 
-/** Browser notification for the prototype.
- *  TODO(FCM): replace with Firebase Cloud Messaging push so phones get alerts with the tab closed. */
-export function systemNotify(alert: Alert, lang: Lang): void {
+/** The nurse's choices survive a reload (sound still needs one click per page load:
+ *  browsers block audio until the user interacts). */
+export const prefs = {
+  get: (k: "sound" | "notify") => localStorage.getItem(`ss-${k}`) === "1",
+  set: (k: "sound" | "notify", on: boolean) => localStorage.setItem(`ss-${k}`, on ? "1" : "0"),
+};
+
+/** System notification. Uses the service worker when there is one (Android Chrome only shows
+ *  notifications that way, and a click can then open the bed), else the page's Notification.
+ *  It stays on screen until the nurse acts (requireInteraction).
+ *  TODO(FCM): Firebase push so a closed browser also gets it; the server's ntfy push covers that today. */
+export async function systemNotify(alert: Alert, lang: Lang, reminder = false): Promise<void> {
   if (!notificationsSupported() || Notification.permission !== "granted") return;
+  const title = `${reminder ? "Still open · " : ""}Bed ${alert.bed_id} · likely pain ${Math.round(alert.score)}/10`;
+  const options: NotificationOptions & { renotify?: boolean; vibrate?: number[]; requireInteraction?: boolean } = {
+    body: alert.reasons[lang] ?? alert.reason,
+    tag: `silentsignal-alert-${alert.id}`, // a reminder replaces the earlier one instead of stacking
+    renotify: true,
+    requireInteraction: true,
+    vibrate: [200, 100, 200],
+    icon: "/favicon.svg",
+    data: { bed: alert.bed_id },
+  };
   try {
-    new Notification(`Bed ${alert.bed_id} · likely pain ${Math.round(alert.score)}/10`, {
-      body: alert.reasons[lang] ?? alert.reason,
-      tag: `silentsignal-alert-${alert.id}`,
-      icon: "/favicon.svg",
-    });
+    const reg = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : undefined;
+    if (reg) return void (await reg.showNotification(title, options));
+    const n = new Notification(title, options);
+    n.onclick = () => {
+      window.focus();
+      location.hash = `#/bed/${alert.bed_id}`;
+      n.close();
+    };
   } catch {
-    /* some mobile browsers only allow notifications from a service worker */
+    /* blocked mid-session, or a browser without page notifications: the chime and card still show */
   }
+}
+
+/** Tab title shows open alerts, so a nurse sees it on a background tab. */
+export function setTitleCount(open: number): void {
+  document.title = open > 0 ? `(${open}) Pain alert · SilentSignal` : "SilentSignal · Ward";
 }

@@ -25,12 +25,17 @@ export const VOICE_CONFIG = {
   // A real phone mic in a quiet room reads about −60 dBFS. Digital silence (a muted clip,
   // a noise gate) would otherwise make any sound look tens of dB "above the room".
   minFloorDb: -65,
-  shoutMinDbfs: -18, // crying/shouting must also be loud in absolute terms
+  // Crying/shouting must also be loud in absolute terms. Laptop/phone mics with AGC off
+  // put a loud cry at about −15 to −23 dBFS; a strong moan is nearer −25 to −40.
+  // (Both count as distress; this only decides moaning vs crying in PAINAD.)
+  shoutMinDbfs: -23,
   loudAboveFloorDb: 8, // frame counts as "sound" above this
-  shoutAboveFloorDb: 30, // crying/shouting level (a moan is typically 10–25 dB above a quiet room)
+  shoutAboveFloorDb: 26, // crying/shouting level (a moan is typically 10–25 dB above a quiet room)
   fullExcessDb: 36, // level at which loudness maxes out
   voicedMaxZcr: 0.12, // fraction of samples changing sign
-  moanBandHz: [100, 600] as [number, number],
+  // Hummed "mmm" moans sit around 100–400 Hz, but open-mouth "aah" moans have their first
+  // formant near 700–800 Hz, so the band must reach 1 kHz or they are missed.
+  moanBandHz: [80, 1000] as [number, number],
   voiceBandHz: [100, 4000] as [number, number],
   moanBandMinShare: 0.5,
   minMoanRunFrames: 6, // 6 × 100 ms = 0.6 s continuous

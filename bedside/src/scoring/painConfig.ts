@@ -38,7 +38,7 @@ export const RANGES = {
    A clear smile (lip-corner pull, AU12 ≈ mouthSmile*) scales the score down by up to
    this fraction and hides the cues it explains. Pain "grimace-smiles" exist, so it is
    a damping factor, not a hard zero; tune here. */
-export const SMILE_SUPPRESSION = 0.8;
+export const SMILE_SUPPRESSION = 0.9; // raised from 0.8 with FACE_FULL_SUM, so a full smile still scores < 0.15
 export const SMILE_HIDES_CUES_ABOVE = 0.5;
 
 /** Weights of each action-unit group in the 0–1 face score. Sum = 1. */
@@ -50,6 +50,14 @@ export const WEIGHTS = {
   mouthStretch: 0.05,
   jawOpen: 0.05,
 } as const;
+
+/** Weighted action-unit sum that counts as a full (10/10) grimace.
+ *  PSPI runs 0–16 but ≥ 4 is already "strong pain", i.e. pain shows in two or three units
+ *  at once, not all of them at maximum. Measured on a real laptop camera, a deliberate
+ *  grimace gave a weighted sum of 0.15–0.25, which a 0–1 scale reported as only 2/10.
+ *  Brows fully down + eyes fully squeezed (0.55) now reads as 10/10, a clear frown
+ *  with squinting (~0.3) as about 6/10, a neutral face (~0.03) as under 1/10. */
+export const FACE_FULL_SUM = 0.5;
 
 /** A cue is reported when its intensity (0–1 after rescaling) exceeds this. */
 export const CUE_MIN = 0.35;

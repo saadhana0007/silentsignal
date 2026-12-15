@@ -28,6 +28,14 @@ describe("face score", () => {
     expect(f.cues).toContain("nose wrinkle");
   });
 
+  it("a real-camera grimace (brows half down, eyes squeezed) reads as clear pain, a frown alone does not", () => {
+    // Blendshape levels measured from a laptop-camera grimace that the old 0–1 sum scored ~0.2.
+    const real = { ...NEUTRAL, browDownLeft: 0.35, browDownRight: 0.35, eyeSquintLeft: 0.45, eyeSquintRight: 0.45, cheekSquintLeft: 0.25, cheekSquintRight: 0.25 };
+    expect(scoreFrame(actionUnits(real, false)).score).toBeGreaterThan(0.6);
+    const concentrating = { ...NEUTRAL, browDownLeft: 0.25, browDownRight: 0.25 };
+    expect(scoreFrame(actionUnits(concentrating, false)).score).toBeLessThan(0.3);
+  });
+
   it("score is clipped to 0..1", () => {
     const max: Blendshapes = Object.fromEntries(Object.keys({ ...GRIMACE }).map((k) => [k, 1]));
     expect(scoreFrame(actionUnits(max, true)).score).toBeLessThanOrEqual(1);

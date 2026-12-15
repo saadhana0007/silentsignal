@@ -7,11 +7,12 @@ Pipeline for every 2-second sample from a bedside device:
      the bedside 0..1 score is used as-is.
   2. Weighted fusion (face 0.5, voice 0.25, motion 0.25 by default). Missing
      signals (e.g. face not visible) are dropped and the weights renormalised,
-     so a hidden face does not read as "no pain".
+     so a hidden face does not read as "no pain". One strong sign on its own
+     (a grimace, a moan) also counts: score >= 0.8 x that signal.
   3. Scale to a 0-10 discomfort score and smooth with an EMA.
   4. Partial PAINAD mapping (3 of 5 items; breathing & consolability need a nurse).
-  5. Alert rule: score >= threshold sustained for `sustain_s`, with a per-bed
-     cooldown. The cues active during the episode, with durations, are attached
+  5. Alert rule: score >= threshold sustained for `sustain_s` (dips shorter than
+     `dip_grace_s` don't restart the count), with a per-bed cooldown. The cues active during the episode, with durations, are attached
      so every alert can explain itself.
   6. Learning from feedback: a dismissed alert raises the bed's threshold by 0.5
      (cap +2) and nudges the baseline toward the levels that were a false alarm.
@@ -36,6 +37,11 @@ class Baseline:
 @dataclass(frozen=True)
 class FusionConfig:
     weights: dict[str, float] = field(default_factory=lambda: {"face": 0.5, "voice": 0.25, "motion": 0.25})
+    # A single strong sign is enough on its own: score >= solo[name] * that signal. Without
+    # this, a full grimace with a quiet room capped the weighted mean at 5/10, under the
+    # alert line, so face-only pain could never alert. Motion alone (fidgeting) stays below it.
+    solo: dict[str, float] = field(default_factory=lambda: {"face": 0.8, "voice": 0.8, "motion": 0.5})
+    dip_grace_s: float = 6.0  # a dip shorter than this (blink, turning away) doesn't restart the sustain timer
     base_threshold: float = 6.0
     threshold_offset: float = 0.0  # learned from dismissals
     dismiss_step: float = 0.5
@@ -75,6 +81,7 @@ class BedState:
 
     ema: Optional[float] = None
     above_since: Optional[float] = None
+    below_since: Optional[float] = None  # start of a dip inside an episode
     last_alert_ts: Optional[float] = None
     last_ts: Optional[float] = None
     cue_since: dict[str, float] = field(default_factory=dict)  # "signal|cue" -> first ts in streak
@@ -153,13 +160,18 @@ def normalise(value: Optional[float], baseline: Optional[Baseline], std_floor: f
     return squash_z(z) if z > 0 else squash_z(0.0) * max(0.0, 1.0 + z)  # fades to 0 below baseline
 
 
-def fuse(normalised: dict[str, Optional[float]], weights: dict[str, float]) -> Optional[float]:
-    """Weighted mean over the signals that are present (weights renormalised). Returns 0..1."""
+def fuse(
+    normalised: dict[str, Optional[float]], weights: dict[str, float], solo: Optional[dict[str, float]] = None
+) -> Optional[float]:
+    """Weighted mean over the signals that are present (weights renormalised), raised to
+    `solo[k] * v` when one signal alone is strong. Returns 0..1."""
     present = {k: v for k, v in normalised.items() if v is not None and weights.get(k, 0) > 0}
     if not present:
         return None
     total_w = sum(weights[k] for k in present)
-    return sum(weights[k] * v for k, v in present.items()) / total_w
+    mean = sum(weights[k] * v for k, v in present.items()) / total_w
+    strongest = max(((solo or {}).get(k, 0.0) * v for k, v in present.items()), default=0.0)
+    return max(mean, strongest)
 
 
 def _band(x: Optional[float]) -> int:
@@ -229,7 +241,7 @@ def step(
         name: normalise(r.score if (r := sample.reading(name)) else None, baselines.get(name), config.std_floor)
         for name in SIGNALS
     }
-    fused01 = fuse(normalised, config.weights)
+    fused01 = fuse(normalised, config.weights, config.solo)
     raw = None if fused01 is None else round(10.0 * fused01, 3)
 
     if raw is not None:
@@ -245,8 +257,13 @@ def step(
     above = score is not None and score >= threshold
     alert: Optional[AlertDecision] = None
     if not above:
-        state.above_since = None
+        # Keep the episode through a short dip; end it once below for longer than the grace.
+        if state.above_since is not None:
+            state.below_since = state.below_since if state.below_since is not None else sample.ts
+            if sample.ts - state.below_since > config.dip_grace_s:
+                state.above_since = state.below_since = None
     else:
+        state.below_since = None
         if state.above_since is None:
             state.above_since = sample.ts
         sustained = sample.ts - state.above_since >= config.sustain_s

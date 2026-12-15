@@ -37,8 +37,8 @@ browser's own voice. The startup banner shows which are on.
    `.\.venv\Scripts\python -m backend.demo_replay --fresh`. `--fresh` wipes readings, alerts,
    nurse feedback, calibrated baselines and threshold changes from rehearsals (beds and
    patients stay), and open dashboards update at once.
-2. On the dashboard click **Sound off → Sound on** (browsers need one click before audio) and,
-   optionally, **Notify me**.
+2. On the dashboard click **Turn on alerts** in the yellow bar: one click turns on the chime,
+   the spoken reason and pop-up notifications (browsers need a click before audio, after every reload).
 3. The story runs about 2 minutes, all 4 beds, focused on Bed 4 (Mr. R, post-stroke, aphasic):
    grimace at 02:10 → moaning + restless left hand → **alert "likely pain 7/10"** with the reason and
    cue chips → the presenter clicks **Confirm pain** (or add `--auto-feedback`) → the score settles to about 2/10 by 02:30.
@@ -113,8 +113,27 @@ silentsignal/
 - **Bed page** (`#/bed/4`): pain timeline (15 min / 1 h / 8 h) with alert markers and nurse
   actions, gaps where there was no signal, **"Why did this fire?"** per signal, and the
   **shift summary for rounds**: average, peak and alert counts, the handover text, and *Copy for handover*.
-- Works on a phone as the nurse's view (`http://<laptop-IP>:5173`). System notifications use the
-  browser Notifications API; a `TODO(FCM)` in `notify.ts` marks where push would go.
+- Works on a phone as the nurse's view (`http://<laptop-IP>:5173`).
+
+### How an alert reaches the nurse
+
+| Channel | When it works |
+|---|---|
+| Red card in the alerts panel, red bed tile, `(1) Pain alert` in the tab title | always |
+| Chime + spoken reason (ElevenLabs or the browser's voice) | after **Turn on alerts** / *Sound on* (one click per page load) |
+| Pop-up notification that stays until clicked; clicking opens the bed | after **Turn on alerts** / *Notify me*, on `localhost` or HTTPS (browsers don't allow it on `http://192.168…`) |
+| **Reminder:** chime + "Still open" notification every 60 s | until a nurse presses Confirm or Dismiss |
+| **Phone push** via the free [ntfy](https://ntfy.sh) app, even with the browser closed | set `NTFY_TOPIC` in `.env` (below) |
+
+A yellow bar under the header says when alerts are silent or only on screen. The sound and
+notification choices are remembered across reloads.
+
+**Phone push (optional).** Install *ntfy* on the nurse's phone, subscribe to a long random topic
+name (e.g. `silentsignal-ward-a-7f3kq9`), and put the same name in `.env` as `NTFY_TOPIC=`. Set
+`DASHBOARD_URL=http://<laptop-IP>:5173` so tapping the push opens the bed. Every alert then
+arrives as an urgent push with the reason. Only the alert text is sent (no video, audio or
+names); anyone who knows a topic on the public server can read it, so for real patients
+self-host ntfy (`NTFY_SERVER`, `NTFY_TOKEN`). A failed push is logged and never affects the alert.
 
 ## Bedside app
 
@@ -173,10 +192,14 @@ Interactive docs: http://localhost:8000/docs
 - **Baseline:** during calibration, mean/std per signal; afterwards `z = (x-mean)/max(std,0.05)`
   is squashed with a logistic so z=2 (2 SD above this patient's own resting state) maps to 0.5.
 - **Weights:** face 0.5, voice 0.25, motion 0.25, renormalised when a signal is missing.
+  One strong sign alone also counts: the score is at least 0.8 × face or 0.8 × voice (0.5 × motion,
+  so fidgeting alone never alerts). Without this, a full grimace in a quiet, still room could reach only 5/10.
 - **Score:** 0–10, EMA-smoothed (α 0.35 at 2 s ticks).
 - **Partial PAINAD (3 of 5 items):** facial expression ← face, negative vocalisation ← voice,
   body language ← motion, each 0–2. Breathing and consolability are not measured and are flagged for a nurse check.
 - **Alert:** score ≥ threshold (6) sustained 20 s, 5 min cooldown per bed; carries the cues and durations.
+  A dip of up to 6 s (a blink, turning away) doesn't restart the 20 s. All three numbers are in `.env`
+  (`ALERT_THRESHOLD`, `ALERT_SUSTAIN_S`, `ALERT_COOLDOWN_S`).
 - **Learning:** Dismiss raises that bed's threshold by 0.5 (up to +2) and nudges its baselines
   toward the false-alarm level. Confirm leaves both unchanged. Every change is logged.
 
@@ -213,6 +236,11 @@ cd bedside;   npm run dev          # :5174, or npm run dev:https
 
 - **"port already in use"**: `npm run dev` reuses a service already on its port; stop the other copy to restart it.
 - **Phone camera blocked**: the page must be HTTPS (`--https`) or localhost.
-- **No sound on the dashboard**: click *Sound on* once per page load.
+- **No sound on the dashboard**: click *Turn on alerts* (or *Sound on*) once per page load.
+- **Testing alerts with your own face**: calibrate while relaxed, then hold a clear grimace
+  (brows down, eyes squeezed) and/or moan for **25–30 seconds**; shorter episodes are ignored on
+  purpose. For a quicker rehearsal set `ALERT_SUSTAIN_S=10` in `.env` (put it back to 20 for real use).
+- **No pop-up notifications**: they need `localhost` or HTTPS, and *Blocked* means the browser's site
+  settings deny them. On a phone use the ntfy push instead.
 - **Alert fires late in the demo**: run the replay at `--speed 1`.
 - **Scores look off after rehearsals**: `demo_replay --fresh` clears calibrations and learned thresholds.

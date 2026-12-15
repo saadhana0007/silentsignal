@@ -87,6 +87,11 @@ class TestFusion:
     def test_weighted_mean(self):
         assert fuse({"face": 1.0, "voice": 0.0, "motion": 0.0}, self.W) == pytest.approx(0.5)
 
+    def test_one_strong_signal_lifts_the_mean(self):
+        solo = {"face": 0.8, "voice": 0.8, "motion": 0.5}
+        assert fuse({"face": 1.0, "voice": 0.0, "motion": 0.0}, self.W, solo) == pytest.approx(0.8)
+        assert fuse({"face": 0.6, "voice": 0.6, "motion": 0.6}, self.W, solo) == pytest.approx(0.6)  # mean wins
+
     def test_missing_signal_renormalises(self):
         # face missing → voice & motion share weight equally
         assert fuse({"face": None, "voice": 0.8, "motion": 0.4}, self.W) == pytest.approx(0.6)
@@ -148,10 +153,39 @@ class TestSustainedThreshold:
         assert len(fired) == 1
         assert fired[0].ts == 20  # first sample at which ts - above_since >= 20
 
-    def test_dip_resets_sustain_timer(self):
-        samples = [s(t, face=0.9) for t in range(0, 16, 2)] + [s(16, face=0.1)] + [s(t, face=0.9) for t in range(18, 34, 2)]
+    def test_long_dip_resets_sustain_timer(self):
+        samples = ([s(t, face=0.9) for t in range(0, 16, 2)] + [s(t, face=0.1) for t in range(16, 26, 2)]
+                   + [s(t, face=0.9) for t in range(26, 42, 2)])
         _, rs = run(samples)
         assert all(r.alert is None for r in rs)
+
+    def test_brief_dip_does_not_restart_the_count(self):
+        # a blink or a moment turning away mid-grimace
+        samples = [s(t, face=0.9) for t in range(0, 16, 2)] + [s(16, face=0.1)] + [s(t, face=0.9) for t in range(18, 24, 2)]
+        _, rs = run(samples)
+        assert [r.ts for r in rs if r.alert] == [20]
+
+    def test_no_alert_while_currently_below(self):
+        samples = [s(t, face=0.9) for t in range(0, 20, 2)] + [s(20, face=0.1), s(22, face=0.1)]
+        _, rs = run(samples)
+        assert all(r.alert is None for r in rs)
+
+    def test_grimace_alone_alerts_in_a_quiet_still_room(self):
+        # Real-camera case: strong face, voice quiet (0) and motion still (0) are all present.
+        samples = [s(t, face=0.85, fc=["brow lowering"], voice=0.0, motion=0.0) for t in range(0, 24, 2)]
+        _, rs = run(samples)
+        assert rs[-1].score == pytest.approx(6.8)
+        assert any(r.alert for r in rs)
+
+    def test_moaning_alone_alerts(self):
+        samples = [s(t, face=0.0, voice=0.9, vl="moaning", motion=0.0) for t in range(0, 24, 2)]
+        _, rs = run(samples)
+        assert any(r.alert for r in rs)
+
+    def test_fidgeting_alone_does_not_alert(self):
+        samples = [s(t, face=0.0, voice=0.0, motion=1.0, mc=["restless right hand"]) for t in range(0, 40, 2)]
+        _, rs = run(samples)
+        assert not any(r.alert for r in rs) and rs[-1].score == pytest.approx(5.0)
 
     def test_threshold_inclusive(self):
         samples = [s(t, face=0.6) for t in range(0, 22, 2)]  # exactly 6.0

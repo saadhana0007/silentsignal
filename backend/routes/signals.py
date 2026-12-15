@@ -10,6 +10,7 @@ from ..alerting import alert_dict, create_alert, enrich_alert
 from ..db import get_session
 from ..fusion import SIGNALS, Sample, SignalReading, step
 from ..models import SignalSample
+from ..push import push_alert
 from ..runtime import hub, runtime
 from ..schemas import SignalsIn, SignalsOut
 
@@ -73,6 +74,7 @@ async def post_signals(p: SignalsIn, background: BackgroundTasks, s: Session = D
         alert = await create_alert(s, p.bed_id, result.alert, features_of(p), rt.episode_levels(window_start))
         alert_id = alert.id
         await hub.broadcast({"type": "alert", "alert": alert_dict(alert)})
+        background.add_task(push_alert, alert.bed_id, alert.score, alert.reason)  # phone, if NTFY_TOPIC is set
         background.add_task(enrich_alert, alert.id)
 
     msg = {
