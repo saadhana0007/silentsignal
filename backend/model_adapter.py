@@ -134,11 +134,14 @@ class AdaptionModel:
         return {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
 
     def _ask_chat(self, features: dict[str, float]) -> Optional[PainLevel]:
+        return self._ask_chat_text(prompt_for(features))
+
+    def _ask_chat_text(self, user_text: str) -> Optional[PainLevel]:
         url = self.endpoint if self.endpoint.endswith("/chat/completions") else f"{self.endpoint}/chat/completions"
         r = httpx.post(url, headers=self._headers(), timeout=self.timeout_s, json={
             "model": self.model,
             "messages": [{"role": "system", "content": SYSTEM_PROMPT},
-                         {"role": "user", "content": prompt_for(features)}],
+                         {"role": "user", "content": user_text}],
             "temperature": 0,
             "max_tokens": 40,
         })
