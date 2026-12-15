@@ -117,8 +117,13 @@ const lanIp = () =>
 // ------------------------------------------------------------------ go
 say("Starting SilentSignal…");
 for (const svc of SERVICES) {
-  if (await portBusy(svc.port)) say(`${svc.name}: port ${svc.port} already in use, reusing what's running there.`);
-  else start(svc);
+  if (await portBusy(svc.port)) {
+    say(`${svc.name}: port ${svc.port} already in use, reusing what's running there.`);
+    if (svc.name === "api") {
+      console.log(color("33", "  ! That API copy keeps the .env it started with: changes to keys or ALERT_* settings won't apply\n" +
+        "    until it is stopped. Close the other window running uvicorn (or end its python.exe), then run this again."));
+    }
+  } else start(svc);
 }
 
 const health = await waitForApi();
