@@ -170,6 +170,27 @@ class TestSustainedThreshold:
         _, rs = run(samples)
         assert all(r.alert is None for r in rs)
 
+    def test_instant_level_alerts_without_waiting(self):
+        cfg = FusionConfig(base_threshold=4.0, instant_threshold=4.5)
+        st = BedState()
+        rs = [step(st, cfg, {}, s(t, face=f)) for t, f in [(0, 0.1), (2, 1.0), (4, 1.0), (6, 1.0)]]
+        fired = [r for r in rs if r.alert]
+        assert len(fired) == 1 and fired[0].score >= 4.5 and fired[0].ts < 20
+
+    def test_instant_level_off_by_default_and_respects_cooldown(self):
+        st = BedState()
+        rs = [step(st, FusionConfig(base_threshold=4.0), {}, s(t, face=1.0)) for t in range(0, 12, 2)]
+        assert not any(r.alert for r in rs)  # no instant level → still waits 20 s
+        cfg = FusionConfig(base_threshold=4.0, instant_threshold=4.5)
+        st = BedState()
+        rs = [step(st, cfg, {}, s(t, face=1.0)) for t in range(0, 60, 2)]
+        assert sum(1 for r in rs if r.alert) == 1  # cooldown still applies
+
+    def test_instant_level_moves_with_dismissals(self):
+        cfg = FusionConfig(base_threshold=4.0, instant_threshold=4.5, threshold_offset=2.0)
+        rs = [step(BedState(), cfg, {}, s(0, face=0.55))]  # ~5.5: over 4.5 but under 6.5
+        assert not rs[0].alert
+
     def test_gap_in_readings_starts_a_fresh_episode(self):
         # 16 s of pain, monitoring stops for 5 min, then pain again: the clock and cue
         # durations must restart, not carry the old episode across the gap.

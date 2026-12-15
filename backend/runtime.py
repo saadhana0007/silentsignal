@@ -28,6 +28,7 @@ def default_config(threshold_offset: float = 0.0) -> FusionConfig:
         base_threshold=settings.alert_threshold,
         sustain_s=settings.alert_sustain_s,
         cooldown_s=settings.alert_cooldown_s,
+        instant_threshold=settings.alert_instant_at,
         threshold_offset=threshold_offset,
     )
 

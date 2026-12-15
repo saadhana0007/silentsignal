@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Optional
 
 from dotenv import load_dotenv
 
@@ -32,6 +33,8 @@ class Settings:
     adaption_timeout_s: float = field(default_factory=lambda: float(_env("ADAPTION_TIMEOUT_S", "4")))
     alert_threshold: float = field(default_factory=lambda: float(_env("ALERT_THRESHOLD", "6.0")))
     alert_sustain_s: float = field(default_factory=lambda: float(_env("ALERT_SUSTAIN_S", "20")))
+    # Empty = off. Set (e.g. 4.5) → a smoothed score at/above it alerts at once, no 20 s wait.
+    alert_instant_at: Optional[float] = field(default_factory=lambda: float(v) if (v := _env("ALERT_INSTANT_AT")) else None)
     alert_cooldown_s: float = field(default_factory=lambda: float(_env("ALERT_COOLDOWN_S", "300")))
     ntfy_topic: str = field(default_factory=lambda: _env("NTFY_TOPIC"))
     ntfy_server: str = field(default_factory=lambda: _env("NTFY_SERVER", "https://ntfy.sh"))

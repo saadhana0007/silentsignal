@@ -48,6 +48,9 @@ class FusionConfig:
     dismiss_step: float = 0.5
     max_threshold_offset: float = 2.0
     sustain_s: float = 20.0
+    # Optional fast path: at or above this (smoothed) score, alert at once without waiting
+    # sustain_s. None = off. Cooldown still applies.
+    instant_threshold: Optional[float] = None
     cooldown_s: float = 300.0
     ema_alpha: float = 0.35  # weight of the newest sample (2 s cadence → ~5 s time constant)
     std_floor: float = 0.05  # stops a very still baseline from exploding z-scores
@@ -262,7 +265,9 @@ def step(
     state.last_ts = sample.ts
 
     threshold = config.threshold
-    above = score is not None and score >= threshold
+    instant = (config.instant_threshold is not None and score is not None
+               and score >= config.instant_threshold + config.threshold_offset)
+    above = score is not None and (score >= threshold or instant)
     alert: Optional[AlertDecision] = None
     if not above:
         # Keep the episode through a short dip; end it once below for longer than the grace.
@@ -275,6 +280,8 @@ def step(
         if state.above_since is None:
             state.above_since = sample.ts
         sustained = sample.ts - state.above_since >= config.sustain_s
+        if config.instant_threshold is not None and score >= config.instant_threshold + config.threshold_offset:  # type: ignore[operator]
+            sustained = True
         cooled = state.last_alert_ts is None or sample.ts - state.last_alert_ts >= config.cooldown_s
         if alerts_enabled and sustained and cooled:
             state.last_alert_ts = sample.ts

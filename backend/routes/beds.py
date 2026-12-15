@@ -21,16 +21,16 @@ OFFLINE_AFTER_S = 30.0
 
 
 def _state(score: Optional[float], threshold: float, open_alert: bool, last_seen: Optional[float]) -> str:
-    """green < 4, amber 4–threshold, red = open alert or at/above threshold, grey = offline."""
+    """red = an open alert; amber = score >= 4 or at the alert line but no alert yet (it must
+    last before one fires, so the card doesn't claim "Alert" when none exists); green below 4;
+    grey = offline."""
     if open_alert:
         return "red"
     if last_seen is None or time.time() - last_seen > OFFLINE_AFTER_S:
         return "offline"
     if score is None:
         return "unknown"
-    if score >= threshold:
-        return "red"
-    return "amber" if score >= 4.0 else "green"
+    return "amber" if score >= min(4.0, threshold) else "green"
 
 
 def bed_summary(s: Session, bed: Bed) -> dict:
