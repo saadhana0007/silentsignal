@@ -110,13 +110,13 @@ function reducer(s: State, a: Action): State {
   }
 }
 
-/** Same colour rules as the backend: green < 4, amber 4–threshold, red = open alert or ≥ threshold. */
+/** Same colour rules as the backend (routes/beds.py): red only while an alert is open, so a
+ *  card never says "Alert" when there isn't one; amber at/above min(4, alert line); else green. */
 export function bedState(b: Bed, now: number): BedStateName {
   if (b.open_alerts > 0) return "red";
   if (b.last_seen === null || now - b.last_seen > OFFLINE_AFTER_S) return "offline";
   if (b.score === null) return "unknown";
-  if (b.score >= b.threshold) return "red";
-  return b.score >= 4 ? "amber" : "green";
+  return b.score >= Math.min(4, b.threshold) ? "amber" : "green";
 }
 
 interface Ctx {
