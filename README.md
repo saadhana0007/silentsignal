@@ -30,8 +30,9 @@ npm run setup     # once: Python venv + packages, npm packages, MediaPipe models
 npm run dev       # API + ward dashboard + bedside app, labelled logs, Ctrl+C stops all three
 ```
 
-Then open the **ward dashboard** at http://localhost:5173 and the **bedside app** at
-http://localhost:5174. On macOS/Linux, `make setup` / `make dev` do the same.
+Then open the **ward dashboard** (port 5173) and the **bedside app** (port 5174) at the addresses
+the launcher prints, or skip setup and use the [live demo](#live-demo). On macOS/Linux,
+`make setup` / `make dev` do the same.
 
 | Command | What it does |
 |---|---|
@@ -39,7 +40,7 @@ http://localhost:5174. On macOS/Linux, `make setup` / `make dev` do the same.
 | `npm run dev -- --https` | dashboard and bedside app over HTTPS, for **phones** on the same Wi-Fi (camera, pop-up notifications) |
 | `npm run demo` | all three, plus the scripted night shift replayed on a loop from a fresh ward |
 | `npm test` | backend tests, bedside scoring tests, type-check + build of both web apps |
-| `npm run dev` + `?server=` | point a page at any SilentSignal server, e.g. `http://localhost:5173/?server=https://my-server.example` (remembered on that device; `?server=` alone clears it) |
+| `npm run dev` + `?server=` | point a page at any SilentSignal server, e.g. `https://silentsignal-ward.vercel.app/?server=https://my-server.example` (remembered on that device; `?server=` alone clears it) |
 
 Gemini and ElevenLabs are optional: add `GEMINI_API_KEY`, `ELEVENLABS_API_KEY` and
 `ELEVENLABS_VOICE_ID` to `.env` and restart. Without them, alerts use template sentences and the
@@ -135,7 +136,7 @@ silentsignal/
   **shift summary for rounds**: average, peak and alert counts, the handover text, and *Copy for handover*.
 - Works on a phone as the nurse's view: start with `npm run dev -- --https`, open
   `https://<laptop-IP>:5173` and accept the certificate warning once. The dashboard reaches the API
-  through its own address (`/api` is proxied to `localhost:8000`), so a phone needs only port 5173.
+  through its own address (`/api` is proxied to the API on port 8000), so a phone needs only port 5173.
 
 ### How an alert reaches the nurse
 
@@ -143,7 +144,7 @@ silentsignal/
 |---|---|
 | Red card in the alerts panel, red bed tile, `(1) Pain alert` in the tab title | always |
 | Chime + spoken reason (ElevenLabs or the browser's voice) | after **Turn on alerts** / *Sound on* (one click per page load) |
-| Pop-up notification that stays until clicked; clicking opens the bed | after **Turn on alerts** / *Notify me*, on `localhost` or HTTPS (browsers don't allow it on `http://192.168…`) |
+| Pop-up notification that stays until clicked; clicking opens the bed | after **Turn on alerts** / *Notify me*, on HTTPS or on the laptop itself (browsers don't allow it on plain `http://` network addresses) |
 | **Reminder:** chime + "Still open" notification every 60 s | until a nurse presses Confirm or Dismiss |
 | **Phone push** via the free [ntfy](https://ntfy.sh) app, even with the browser closed | set `NTFY_TOPIC` in `.env` (below) |
 
@@ -161,10 +162,10 @@ self-host ntfy (`NTFY_SERVER`, `NTFY_TOKEN`). A failed push is logged and never 
 
 **Phone setup:** phones only give camera access to HTTPS pages. `npm run dev -- --https` uses a
 self-signed certificate, so Chrome on Android warns the first time: tap *Advanced → Proceed*.
-The page calls the backend through the same origin (`/api` is proxied to `localhost:8000`), so
+The page calls the backend through the same origin (`/api` is proxied to the API on port 8000), so
 only the laptop needs to reach the backend. If Windows Firewall prompts for Node.js, allow it on
-private networks. For a trusted certificate use `mkcert` or a tunnel such as
-`cloudflared tunnel --url https://localhost:5174`. *Add to Home screen* installs it: full screen,
+private networks. For a trusted certificate use `mkcert`, a tunnel such as `cloudflared`, or the
+[live demo](#live-demo). *Add to Home screen* installs it: full screen,
 portrait, screen kept on, reopens offline.
 
 **Face** (`src/scoring/face.ts`): MediaPipe FaceLandmarker (52 blendshapes, GPU with CPU
@@ -209,7 +210,7 @@ warnings, and a comfort message in EN/தமிழ்/हिन्दी.
 | POST | `/demo/reset[?fresh=true]` | clear live fusion state; `fresh` also wipes history and learning |
 | WS | `/ws/dashboard` | `snapshot`, `score`, `alert`, `alert_updated`, `feedback`, `calibration`, `demo_reset` |
 
-Interactive docs: http://localhost:8000/docs
+Interactive docs: `/docs` on the server, e.g. https://silentsignal-api.vercel.app/docs
 
 ## Fusion (clinical mapping)
 
@@ -292,7 +293,7 @@ cd bedside;   npm run dev          # :5174, or npm run dev:https
 ## Troubleshooting
 
 - **"port already in use"**: `npm run dev` reuses a service already on its port; stop the other copy to restart it.
-- **Phone camera blocked**: the page must be HTTPS (`--https`) or localhost.
+- **Phone camera blocked**: the page must be HTTPS (`--https` or the live demo), or opened on the laptop itself.
 - **Dashboard stuck on "Connecting…" on a phone**: open it with the same scheme the launcher printed
   (`https://…:5173` after `--https`), and make sure the phone is on the same Wi-Fi as the laptop.
   Guest or event Wi-Fi sometimes blocks devices from reaching each other; a phone hotspot avoids that.
@@ -300,7 +301,7 @@ cd bedside;   npm run dev          # :5174, or npm run dev:https
 - **Testing alerts with your own face**: calibrate while relaxed, then hold a clear grimace
   (brows down, eyes squeezed) and/or moan for **25–30 seconds**; shorter episodes are ignored on
   purpose. For a quicker rehearsal set `ALERT_SUSTAIN_S=10` in `.env` (put it back to 20 for real use).
-- **No pop-up notifications**: they need `localhost` or HTTPS, and *Blocked* means the browser's site
+- **No pop-up notifications**: they need HTTPS (or the page opened on the laptop itself), and *Blocked* means the browser's site
   settings deny them. On a phone use the ntfy push instead.
 - **Alert fires late in the demo**: run the replay at `--speed 1`.
 - **Scores look off after rehearsals**: `demo_replay --fresh` clears calibrations and learned thresholds.
