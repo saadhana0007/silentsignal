@@ -20,7 +20,10 @@ log = logging.getLogger("silentsignal.reasons")
 Lang = Literal["en", "ta", "hi"]
 LANGS: tuple[Lang, ...] = ("en", "ta", "hi")
 CHECKS = ("reposition", "assess pain relief", "check device or dressing")
-GEMINI_TIMEOUT_S = 4.0
+GEMINI_TIMEOUT_S = 9.0  # stop waiting and use the template text (first call of a session can take ~7 s)
+# Deadline sent to Google with each request. The API refuses anything under 10 s
+# ("Minimum allowed deadline is 10s"), so this must not follow GEMINI_TIMEOUT_S down.
+GEMINI_SERVER_DEADLINE_MS = 10_000
 
 # --------------------------------------------------------------------------- translations
 CUE_GLOSSARY: dict[str, dict[str, str]] = {
@@ -133,7 +136,7 @@ def _gemini():
 
         _client = genai.Client(
             api_key=settings.gemini_api_key,
-            http_options=types.HttpOptions(timeout=int(GEMINI_TIMEOUT_S * 1000)),  # milliseconds
+            http_options=types.HttpOptions(timeout=GEMINI_SERVER_DEADLINE_MS),
         )
     return _client
 
@@ -187,7 +190,9 @@ async def _ask_gemini(prompt: str, *, max_tokens: int, schema: Optional[dict] = 
         )
         return (resp.text or "").strip() or None
     except Exception as exc:  # network, quota, timeout, bad model name… never crash the demo
-        log.warning("Gemini call failed (%s); using fallback", type(exc).__name__)
+        detail = str(getattr(exc, "message", "") or "")[:160]  # API's reason (never contains the key)
+        log.warning("Gemini call failed (%s %s %s); using fallback",
+                    type(exc).__name__, getattr(exc, "code", ""), detail)
         return None
 
 
@@ -267,6 +272,8 @@ async def generate_shift_summary(bed_id: str, stats: dict, lang: Lang = "en") ->
     prompt = (
         "Write a 3-4 sentence handover summary for ward rounds about a non-verbal patient, from "
         "automated decision-support statistics below. Describe trends, alerts and nurse actions only. "
+        "State ONLY what the numbers show. Never describe care, observations, treatment or nurse "
+        "actions that are not in the statistics; if there were no nurse actions, say none were recorded. "
         "No diagnosis, no drug names or doses. Mention that breathing and consolability were not measured. "
         f"Write in {LANG_NAME[lang]}. Plain text, no markdown.\n\n"
         f"Stats: {json.dumps({'bed': bed_id, **stats}, ensure_ascii=False)}"
