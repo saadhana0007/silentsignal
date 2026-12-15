@@ -170,6 +170,16 @@ class TestSustainedThreshold:
         _, rs = run(samples)
         assert all(r.alert is None for r in rs)
 
+    def test_gap_in_readings_starts_a_fresh_episode(self):
+        # 16 s of pain, monitoring stops for 5 min, then pain again: the clock and cue
+        # durations must restart, not carry the old episode across the gap.
+        before = [s(t, face=0.9, fc=["brow lowering"]) for t in range(0, 18, 2)]
+        after = [s(t, face=0.9, fc=["brow lowering"]) for t in range(318, 340, 2)]
+        _, rs = run(before + after)
+        fired = [r for r in rs if r.alert]
+        assert [r.ts for r in fired] == [338]  # 20 s after monitoring resumed, not at once
+        assert fired[0].alert.cues[0].seconds == pytest.approx(22.0)
+
     def test_grimace_alone_alerts_in_a_quiet_still_room(self):
         # Real-camera case: strong face, voice quiet (0) and motion still (0) are all present.
         samples = [s(t, face=0.85, fc=["brow lowering"], voice=0.0, motion=0.0) for t in range(0, 24, 2)]

@@ -41,6 +41,7 @@ class FusionConfig:
     # this, a full grimace with a quiet room capped the weighted mean at 5/10, under the
     # alert line, so face-only pain could never alert. Motion alone (fidgeting) stays below it.
     solo: dict[str, float] = field(default_factory=lambda: {"face": 0.8, "voice": 0.8, "motion": 0.5})
+    max_gap_s: float = 15.0  # no readings for longer than this → the next one starts a fresh episode
     dip_grace_s: float = 6.0  # a dip shorter than this (blink, turning away) doesn't restart the sustain timer
     base_threshold: float = 6.0
     threshold_offset: float = 0.0  # learned from dismissals
@@ -237,6 +238,13 @@ def step(
     alerts_enabled: bool = True,
 ) -> FusionResult:
     """Advance one bed by one sample. Mutates `state`; everything else is pure."""
+    if state.last_ts is not None and sample.ts - state.last_ts > config.max_gap_s:
+        # Monitoring stopped (device paused, app closed): what came before is a different
+        # episode. Without this, a grimace minutes ago counted toward "sustained" and cue
+        # durations spanned the gap ("brow lowering for 348 s").
+        state.ema = state.above_since = state.below_since = None
+        state.cue_since = {}
+        state.last_ts = None
     normalised = {
         name: normalise(r.score if (r := sample.reading(name)) else None, baselines.get(name), config.std_floor)
         for name in SIGNALS
