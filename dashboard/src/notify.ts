@@ -74,8 +74,50 @@ async function speakWithBrowser(alert: Alert, lang: Lang): Promise<SpokenWith> {
   return spokenLang === lang ? "browser" : "browser-english";
 }
 
-/** ElevenLabs audio if the backend has it, otherwise the browser's speechSynthesis. */
-export async function speakAlert(alert: Alert, lang: Lang): Promise<SpokenWith> {
+/* ---------------------------------------------------------------- one voice at a time
+   Several dashboard tabs in one browser used to speak every alert together, and a new alert
+   started over the one still talking. Now:
+   - only one tab per browser speaks automatically (Web Locks: the first tab holds the
+     "speaker" lock; when it closes, the next tab takes over);
+   - alerts are spoken one after another, never on top of each other; the queue keeps at most
+     MAX_QUEUED and the same alert is never queued twice;
+   - pressing ▶ on a card stops whatever is playing and speaks that alert now. */
+const MAX_QUEUED = 2;
+let speakerTab = !("locks" in navigator); // no Web Locks → behave as before
+if ("locks" in navigator) {
+  void navigator.locks.request("silentsignal-speaker", () => {
+    speakerTab = true;
+    return new Promise<void>(() => {}); // hold it for this tab's lifetime
+  });
+}
+/** Whether this tab is the one that chimes and speaks new alerts on its own. */
+export function isSpeakerTab(): boolean {
+  return speakerTab;
+}
+
+let current: HTMLAudioElement | null = null;
+let busy = false;
+const queue: { alert: Alert; lang: Lang }[] = [];
+
+function stopSpeaking(): void {
+  if (current) {
+    current.pause();
+    current = null;
+  }
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+}
+
+/** Resolves when the browser voice has finished (or after a safety timeout). */
+function browserDone(maxMs: number): Promise<void> {
+  return new Promise((resolve) => {
+    if (!("speechSynthesis" in window)) return resolve();
+    const start = Date.now();
+    const tick = () => (!speechSynthesis.speaking || Date.now() - start > maxMs ? resolve() : window.setTimeout(tick, 250));
+    window.setTimeout(tick, 300);
+  });
+}
+
+async function playOnce(alert: Alert, lang: Lang): Promise<SpokenWith> {
   let url = alert.audio[lang] ?? null;
   if (!url) {
     try {
@@ -85,14 +127,51 @@ export async function speakAlert(alert: Alert, lang: Lang): Promise<SpokenWith> 
     }
   }
   if (url) {
+    const audio = new Audio(API_URL + url);
     try {
-      await new Audio(API_URL + url).play();
+      current = audio;
+      await audio.play();
+      await new Promise<void>((resolve) => {
+        audio.addEventListener("ended", () => resolve(), { once: true });
+        audio.addEventListener("pause", () => resolve(), { once: true });
+        audio.addEventListener("error", () => resolve(), { once: true });
+      });
       return "elevenlabs";
     } catch {
       /* autoplay blocked or file missing → fall through */
+    } finally {
+      if (current === audio) current = null;
     }
   }
-  return speakWithBrowser(alert, lang);
+  const how = await speakWithBrowser(alert, lang);
+  await browserDone(20_000);
+  return how;
+}
+
+async function drain(): Promise<void> {
+  if (busy) return;
+  busy = true;
+  try {
+    for (let next = queue.shift(); next; next = queue.shift()) await playOnce(next.alert, next.lang);
+  } finally {
+    busy = false;
+  }
+}
+
+/** Queue a new alert's spoken reason (automatic announcements). */
+export function announceAlert(alert: Alert, lang: Lang): void {
+  if (queue.some((q) => q.alert.id === alert.id)) return;
+  queue.push({ alert, lang });
+  while (queue.length > MAX_QUEUED) queue.shift(); // keep the newest
+  void drain();
+}
+
+/** ElevenLabs audio if the backend has it, otherwise the browser's speechSynthesis.
+ *  Used by the ▶ button: interrupts anything playing and speaks this alert now. */
+export async function speakAlert(alert: Alert, lang: Lang): Promise<SpokenWith> {
+  queue.length = 0;
+  stopSpeaking();
+  return playOnce(alert, lang);
 }
 
 /** Browsers only offer notifications on HTTPS or localhost; a phone on http://192.168… gets none. */

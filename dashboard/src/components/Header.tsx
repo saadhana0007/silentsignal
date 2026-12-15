@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { clock, LANGS } from "../format";
 import {
-  chime, enableNotifications, notifyState, prefs, setTitleCount, speakAlert, systemNotify, unlockAudio,
+  announceAlert, chime, enableNotifications, isSpeakerTab, notifyState, prefs, setTitleCount, systemNotify, unlockAudio,
 } from "../notify";
 import { useStore } from "../store";
 import { IconBell, IconSound, Mark } from "./Icons";
@@ -26,9 +26,9 @@ export function Header() {
       const a = state.alerts[id];
       if (!a) continue;
       reminded.current.set(id, Date.now());
-      if (sound) {
+      if (sound && isSpeakerTab()) {
         chime();
-        window.setTimeout(() => speakAlert(a, lang), 1300);
+        window.setTimeout(() => announceAlert(a, lang), 1300);
       }
       if (notify === "on") void systemNotify(a, lang);
     }
@@ -45,7 +45,7 @@ export function Header() {
         reminded.current.set(a.id, t); // alerts loaded with the page: remind from now on
       } else if (t - last >= REMIND_MS) {
         reminded.current.set(a.id, t);
-        if (sound) chime();
+        if (sound && isSpeakerTab()) chime();
         if (notify === "on") void systemNotify(a, lang, true);
       }
     }
