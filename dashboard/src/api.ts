@@ -1,9 +1,9 @@
 import type { Alert, Bed, Lang, ShiftSummary, Timeline } from "./types";
 
-/** Backend base URL. Defaults to the same host on :8000 so a phone on the LAN just works. */
+/** Backend base URL: this page's own origin + /api, proxied by Vite to FastAPI (vite.config.ts).
+ *  Works the same on the laptop, on a phone over the LAN and over HTTPS, with only one port. */
 export const API_URL: string =
-  (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") ??
-  `${location.protocol}//${location.hostname}:8000`;
+  (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") ?? `${location.origin}/api`;
 
 export const WS_URL = API_URL.replace(/^http/, "ws") + "/ws/dashboard";
 

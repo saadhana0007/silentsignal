@@ -3,7 +3,7 @@
    bedside app (:5174), with labelled logs. Ctrl+C stops all three.
 
      npm run dev            everything on this laptop (camera works on localhost)
-     npm run dev -- --https bedside over HTTPS, for a phone on the same Wi-Fi
+     npm run dev -- --https dashboard + bedside over HTTPS, for phones on the same Wi-Fi
      npm run demo           also replays the scripted night shift, from a fresh ward, on a loop
 
    A service whose port is already in use is reused, not started twice. */
@@ -47,7 +47,7 @@ const portBusy = (port) =>
 // ------------------------------------------------------------------ services
 const SERVICES = [
   { name: "api", tint: "36", port: 8000, cwd: ROOT, cmd: PY, argv: ["-m", "uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000"] },
-  { name: "ward", tint: "35", port: 5173, cwd: join(ROOT, "dashboard"), shell: "npm run dev" },
+  { name: "ward", tint: "35", port: 5173, cwd: join(ROOT, "dashboard"), shell: HTTPS ? "npm run dev:https" : "npm run dev" },
   { name: "bedside", tint: "33", port: 5174, cwd: join(ROOT, "bedside"), shell: HTTPS ? "npm run dev:https" : "npm run dev" },
 ];
 
@@ -132,11 +132,11 @@ if (!health) {
     [
       "",
       color("1", "  SilentSignal is running"),
-      `  Ward dashboard   http://localhost:5173${ip ? `   (nurse phone: http://${ip}:5173)` : ""}`,
+      `  Ward dashboard   ${scheme}://localhost:5173${ip ? `   (nurse phone: ${scheme}://${ip}:5173${HTTPS ? ", accept the certificate warning" : ""})` : ""}`,
       `  Bedside app      ${scheme}://localhost:5174${HTTPS && ip ? `   (bedside phone: https://${ip}:5174, accept the certificate warning)` : ""}`,
       `  API docs         http://localhost:8000/docs`,
       `  Gemini ${on(health.integrations?.gemini)} · ElevenLabs ${on(health.integrations?.elevenlabs)}   (keys go in .env)`,
-      !HTTPS ? color("2", "  Phone camera needs HTTPS: npm run dev -- --https") : "",
+      !HTTPS ? color("2", "  Phones need HTTPS for the camera and pop-up notifications: npm run dev -- --https") : "",
       color("2", "  Ctrl+C stops everything."),
       "",
     ].filter((l) => l !== "").join("\n") + "\n",

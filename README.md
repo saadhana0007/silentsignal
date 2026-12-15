@@ -23,7 +23,7 @@ http://localhost:5174. On macOS/Linux, `make setup` / `make dev` do the same.
 | Command | What it does |
 |---|---|
 | `npm run dev` | starts all three; a service already running on its port is reused |
-| `npm run dev -- --https` | bedside app over HTTPS so a **phone** on the same Wi-Fi can use its camera |
+| `npm run dev -- --https` | dashboard and bedside app over HTTPS, for **phones** on the same Wi-Fi (camera, pop-up notifications) |
 | `npm run demo` | all three, plus the scripted night shift replayed on a loop from a fresh ward |
 | `npm test` | backend tests, bedside scoring tests, type-check + build of both web apps |
 
@@ -113,7 +113,9 @@ silentsignal/
 - **Bed page** (`#/bed/4`): pain timeline (15 min / 1 h / 8 h) with alert markers and nurse
   actions, gaps where there was no signal, **"Why did this fire?"** per signal, and the
   **shift summary for rounds**: average, peak and alert counts, the handover text, and *Copy for handover*.
-- Works on a phone as the nurse's view (`http://<laptop-IP>:5173`).
+- Works on a phone as the nurse's view: start with `npm run dev -- --https`, open
+  `https://<laptop-IP>:5173` and accept the certificate warning once. The dashboard reaches the API
+  through its own address (`/api` is proxied to `localhost:8000`), so a phone needs only port 5173.
 
 ### How an alert reaches the nurse
 
@@ -130,7 +132,7 @@ notification choices are remembered across reloads.
 
 **Phone push (optional).** Install *ntfy* on the nurse's phone, subscribe to a long random topic
 name (e.g. `silentsignal-ward-a-7f3kq9`), and put the same name in `.env` as `NTFY_TOPIC=`. Set
-`DASHBOARD_URL=http://<laptop-IP>:5173` so tapping the push opens the bed. Every alert then
+`DASHBOARD_URL=https://<laptop-IP>:5173` so tapping the push opens the bed. Every alert then
 arrives as an urgent push with the reason. Only the alert text is sent (no video, audio or
 names); anyone who knows a topic on the public server can read it, so for real patients
 self-host ntfy (`NTFY_SERVER`, `NTFY_TOKEN`). A failed push is logged and never affects the alert.
@@ -226,7 +228,7 @@ Interactive docs: http://localhost:8000/docs
 
 ```powershell
 .\.venv\Scripts\python -m uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
-cd dashboard; npm run dev          # :5173 (VITE_API_URL overrides the API address)
+cd dashboard; npm run dev          # :5173, or npm run dev:https (VITE_API_URL overrides the /api proxy)
 cd bedside;   npm run dev          # :5174, or npm run dev:https
 .\.venv\Scripts\python -m backend.demo_replay [--fresh] [--auto-feedback] [--loop]
 .\.venv\Scripts\python -m backend.seed --reset   # drop and re-create the database
@@ -236,6 +238,9 @@ cd bedside;   npm run dev          # :5174, or npm run dev:https
 
 - **"port already in use"**: `npm run dev` reuses a service already on its port; stop the other copy to restart it.
 - **Phone camera blocked**: the page must be HTTPS (`--https`) or localhost.
+- **Dashboard stuck on "Connecting…" on a phone**: open it with the same scheme the launcher printed
+  (`https://…:5173` after `--https`), and make sure the phone is on the same Wi-Fi as the laptop.
+  Guest or event Wi-Fi sometimes blocks devices from reaching each other; a phone hotspot avoids that.
 - **No sound on the dashboard**: click *Turn on alerts* (or *Sound on*) once per page load.
 - **Testing alerts with your own face**: calibrate while relaxed, then hold a clear grimace
   (brows down, eyes squeezed) and/or moan for **25–30 seconds**; shorter episodes are ignored on
