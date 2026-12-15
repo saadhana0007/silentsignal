@@ -7,6 +7,19 @@ and alerts nurses with a plain-language reason.
 
 > **Decision support only, not a diagnosis. Video and audio stay on the bedside device.**
 
+## Live demo
+
+| | Link |
+|---|---|
+| **Nurse dashboard** | https://silentsignal-ward.vercel.app |
+| **Bedside app** | https://silentsignal-bedside.vercel.app |
+
+Open the bedside app on the device at the bed (allow the camera and mic, or pick *Demo video*), and
+the dashboard on the nurse's phone or laptop. Tap **Turn on alerts** once on the dashboard for the
+pop-up and spoken alert. Both pages are on HTTPS, so phones work without certificate warnings.
+They talk to the SilentSignal server, which is also hosted on Vercel
+([how it's deployed](#deploying-to-vercel)). All patients are fictional.
+
 ## Quick start
 
 Needs Python 3.11+ and Node 20+.
@@ -26,6 +39,7 @@ http://localhost:5174. On macOS/Linux, `make setup` / `make dev` do the same.
 | `npm run dev -- --https` | dashboard and bedside app over HTTPS, for **phones** on the same Wi-Fi (camera, pop-up notifications) |
 | `npm run demo` | all three, plus the scripted night shift replayed on a loop from a fresh ward |
 | `npm test` | backend tests, bedside scoring tests, type-check + build of both web apps |
+| `npm run dev` + `?server=` | point a page at any SilentSignal server, e.g. `http://localhost:5173/?server=https://my-server.example` (remembered on that device; `?server=` alone clears it) |
 
 Gemini and ElevenLabs are optional: add `GEMINI_API_KEY`, `ELEVENLABS_API_KEY` and
 `ELEVENLABS_VOICE_ID` to `.env` and restart. Without them, alerts use template sentences and the
@@ -59,11 +73,12 @@ Keep `--speed` at 1 on stage: the 20-second sustain rule runs on real time.
 | 4 | Voice (Web Audio) + motion (PoseLandmarker) scores, demo video mode | ✅ |
 | 5 | Gemini reasons, ElevenLabs voice, Tamil/Hindi, all with fallbacks | ✅ |
 | 6 | Shift summary, fresh demo reset, one-command setup/run/test | ✅ |
+| 7 | Hosted on Vercel: dashboard, bedside app and server; one spoken voice across all dashboards | ✅ |
 | – | Optional `ml/` classifier on blendshape vectors: LOSO CV, ONNX + browser export, bedside flag | ✅ pipeline; needs licensed UNBC data for a real model ([ml/README.md](ml/README.md)) |
 
-Tests: 64 backend (fusion, API, Gemini and ElevenLabs paths with the network mocked), 10 ML
-pipeline (run when `ml/requirements.txt` is installed) and 40 bedside (face, voice, motion
-scoring, trained-model runtime).
+Tests: 102 backend (fusion, API, alert rules, model adapter, one-speaker election, Gemini and
+ElevenLabs paths with the network mocked), 10 ML pipeline (run when `ml/requirements.txt` is
+installed) and 45 bedside (face, voice, motion scoring, trained-model runtime).
 
 ## How it fits together
 
@@ -88,7 +103,7 @@ silentsignal/
     fusion.py         pure fusion engine (baseline z-scores, weights, EMA, PAINAD, alert rule, feedback)
     reasons.py        Gemini reasons in en/ta/hi in one call → per-language template fallback; shift summary
     tts.py            ElevenLabs audio, cached → null = browser speechSynthesis
-    model_adapter.py  confirm_pain_level(features): rules by default, Adaption endpoint slot
+    model_adapter.py  confirm_pain_level(features): rules by default, or a fine-tuned Adaption model (ADAPTION_*)
     alerting.py       creates the alert instantly (template), upgrades it in the background
     runtime.py        per-bed live state + WebSocket hub
     routes/           signals, beds, alerts
@@ -96,10 +111,12 @@ silentsignal/
     demo_replay.py    feeds demo/scenario_night_shift.json into /signals
     tests/            pytest
   bedside/            Vite + React + TS PWA: on-device face/voice/motion scoring (src/scoring, src/monitor.ts)
-  dashboard/          Vite + React + TS dashboard (src/components, store.tsx = live WebSocket state)
+  dashboard/          Vite + React + TS dashboard (src/components, store.tsx = live state: WebSocket, or polling /snapshot)
+  app.py, requirements.txt, vercel.json, .vercelignore   Vercel entry point and settings for the server
   demo/               scenario JSON, recording guide (actor videos are not committed)
   scripts/            dev.mjs (launcher), setup.mjs, check.mjs
-  ml/                 optional pain classifier: data.py (UNBC + synthetic), train.py (LOSO), export.py, notebook
+  ml/                 optional pain classifier: data.py (UNBC + synthetic), train.py (LOSO), export.py, notebook;
+                      adaption_dataset.py + eval_adaption.py for the Adaption fine-tuned model
 ```
 
 ## Ward dashboard
@@ -108,6 +125,9 @@ silentsignal/
   alert), a 10-minute trace with the threshold dashed, face/voice/motion bars, PAINAD partial, last alert.
 - **Alerts panel:** newest first, chime + ElevenLabs or browser voice, reason, cue chips with
   durations, optional note, **Confirm pain** / **Dismiss**. A dismissal raises that bed's threshold, visible on its tile.
+- **One voice per ward:** with several dashboards open (laptop tabs, phones), the server picks one to
+  speak each alert; the others show it silently. If that one closes, another takes over within 3 s.
+  On one dashboard, alerts are read one after another, never on top of each other.
 - **Languages:** EN / தமிழ் / हिन्दी switch the reason, spoken alert and shift summary. If the
   device has no Tamil or Hindi voice and there's no ElevenLabs key, the alert is read in English and the card says so.
 - **Bed page** (`#/bed/4`): pain timeline (15 min / 1 h / 8 h) with alert markers and nurse
@@ -184,6 +204,8 @@ warnings, and a comfort message in EN/தமிழ்/हिन्दी.
 | POST | `/alerts/{id}/feedback` | `{"action":"confirm"\|"dismiss","note":"..."}` |
 | GET | `/alerts/{id}/reason?lang=ta` | reason in en / ta / hi |
 | POST | `/alerts/{id}/audio?lang=hi` | ElevenLabs URL or `null` (use speechSynthesis) |
+| POST | `/alerts/{id}/announce?client=…` | which dashboard speaks this alert: `{"speak": true\|false}` |
+| GET | `/snapshot` | whole ward (beds + open alerts), polled by dashboards where the WebSocket isn't available |
 | POST | `/demo/reset[?fresh=true]` | clear live fusion state; `fresh` also wipes history and learning |
 | WS | `/ws/dashboard` | `snapshot`, `score`, `alert`, `alert_updated`, `feedback`, `calibration`, `demo_reset` |
 
@@ -199,9 +221,12 @@ Interactive docs: http://localhost:8000/docs
 - **Score:** 0–10, EMA-smoothed (α 0.35 at 2 s ticks).
 - **Partial PAINAD (3 of 5 items):** facial expression ← face, negative vocalisation ← voice,
   body language ← motion, each 0–2. Breathing and consolability are not measured and are flagged for a nurse check.
-- **Alert:** score ≥ threshold (6) sustained 20 s, 5 min cooldown per bed; carries the cues and durations.
-  A dip of up to 6 s (a blink, turning away) doesn't restart the 20 s. All three numbers are in `.env`
-  (`ALERT_THRESHOLD`, `ALERT_SUSTAIN_S`, `ALERT_COOLDOWN_S`).
+- **Alert:** score ≥ threshold (6 by default) sustained 20 s, 5 min cooldown per bed; carries the cues and durations.
+  A dip of up to 6 s (a blink, turning away) doesn't restart the 20 s, and a gap of more than 15 s
+  with no readings starts a new episode. Optional **instant alert:** with `ALERT_INSTANT_AT` set, a
+  score at or above it alerts at once, without the 20 s wait. All numbers are in `.env`
+  (`ALERT_THRESHOLD`, `ALERT_SUSTAIN_S`, `ALERT_COOLDOWN_S`, `ALERT_INSTANT_AT`); the hosted demo
+  alerts at 3 with instant alerts on, so even mild discomfort is flagged.
 - **Learning:** Dismiss raises that bed's threshold by 0.5 (up to +2) and nudges its baselines
   toward the false-alarm level. Confirm leaves both unchanged. Every change is logged.
 
@@ -215,6 +240,7 @@ Interactive docs: http://localhost:8000/docs
 - Each language is checked separately and falls back to its template on its own if it is empty,
   too long, or mentions drugs, doses or a diagnosis (checked in English, Tamil and Hindi script).
 - English audio is made up front; Tamil/Hindi audio when a nurse first plays it. Cached by text hash.
+  Several dashboards asking for the same clip share one ElevenLabs call (with one retry if it's busy).
 
 ## Privacy and safety
 
@@ -223,6 +249,35 @@ Interactive docs: http://localhost:8000/docs
   audio, or the patient's name, age or condition (also for the shift summary).
 - ElevenLabs receives only the alert sentence. The model adapter receives numeric feature vectors only.
 - All seeded patients are fictional. Demo clips are git-ignored: consenting actors only.
+
+## Deploying to Vercel
+
+Three Vercel projects, one per part:
+
+| Project | Folder | Notes |
+|---|---|---|
+| `silentsignal-api` | repo root (`app.py`) | FastAPI as a Vercel function, Mumbai region (`vercel.json`); `.vercelignore` keeps the web apps out |
+| `silentsignal-ward` | `dashboard/` | static Vite build; `VITE_API_URL` = the server's URL |
+| `silentsignal-bedside` | `bedside/` | static Vite build (MediaPipe models fetched at build time); `VITE_API_BASE` = the server's URL |
+
+```powershell
+npx vercel login
+npx vercel link --project silentsignal-api;  npx vercel deploy --prod          # from the repo root
+cd dashboard; npx vercel link --project silentsignal-ward;    npx vercel deploy --prod
+cd ..\bedside; npx vercel link --project silentsignal-bedside; npx vercel deploy --prod
+```
+
+Keys and alert settings go in the server project's **Environment Variables** on Vercel (the same
+names as `.env`), never in git. How the hosted server differs from the laptop:
+
+- **No WebSocket:** the dashboard notices and polls `GET /snapshot` every 2 s instead; alerts still
+  pop up and speak, up to ~2 s later.
+- **Temporary storage:** the database and audio cache live in `/tmp`. When Vercel recycles an idle
+  server, it starts again with the 4 demo beds and no history or learned thresholds. A hosted
+  Postgres (`DATABASE_URL`) would keep them.
+- The two web projects should **not** auto-deploy from GitHub with the repo root as their folder:
+  that builds the server instead of the page. Deploy them from their folders as above, or set each
+  project's Root Directory.
 
 ## Running pieces by hand
 
@@ -249,3 +304,7 @@ cd bedside;   npm run dev          # :5174, or npm run dev:https
   settings deny them. On a phone use the ntfy push instead.
 - **Alert fires late in the demo**: run the replay at `--speed 1`.
 - **Scores look off after rehearsals**: `demo_replay --fresh` clears calibrations and learned thresholds.
+- **Voices echo or overlap**: close old dashboard tabs (ones opened before an update keep old code),
+  then open one fresh dashboard per device.
+- **Cloudflare tunnel won't connect** (`error 1033`, `dial tcp …:7844: i/o timeout`): the network
+  blocks Cloudflare's tunnel port; use a phone hotspot or the hosted Vercel version.
