@@ -1,6 +1,7 @@
 """Alerts: list, nurse feedback (confirm/dismiss → learning), per-language reason & audio."""
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Optional
 
@@ -18,6 +19,43 @@ from ..schemas import FeedbackIn
 from ..tts import synthesize
 
 router = APIRouter(tags=["alerts"])
+
+# ------------------------------------------------------------------ who speaks an alert
+# Every dashboard with sound on (laptop tabs on localhost and on the Wi-Fi address count as
+# different sites, plus phones) used to speak each alert at the same time. Each asks here
+# first; exactly one is told to speak. The ward keeps one "announcer" dashboard: it gets every
+# alert, and another dashboard takes over only if the announcer hasn't claimed an alert
+# within ANNOUNCER_GRACE_S (closed, asleep, or sound off). In memory only.
+ANNOUNCER_GRACE_S = 3.0
+ANNOUNCER_IDLE_S = 600.0  # an announcer silent this long is forgotten
+_claims: dict[int, str] = {}  # alert id -> client that speaks it
+_announcer: dict[str, float | str] = {}  # {"client": id, "seen": ts}
+
+
+def _grant(alert_id: int, client: str) -> bool:
+    _claims[alert_id] = client
+    _announcer.update(client=client, seen=time.time())
+    if len(_claims) > 500:
+        for k in sorted(_claims)[:250]:
+            _claims.pop(k, None)
+    return True
+
+
+@router.post("/alerts/{alert_id}/announce")
+async def announce(alert_id: int, client: str = Query(..., min_length=4, max_length=64)) -> dict:
+    """Should this dashboard (`client`, random per page load) speak this alert? Only one does."""
+    deadline = time.monotonic() + ANNOUNCER_GRACE_S
+    while True:
+        owner = _claims.get(alert_id)
+        if owner is not None:
+            if owner == client:
+                _announcer.update(client=client, seen=time.time())
+            return {"alert_id": alert_id, "speak": owner == client}
+        current = _announcer.get("client")
+        stale = time.time() - float(_announcer.get("seen", 0.0)) > ANNOUNCER_IDLE_S
+        if current in (None, client) or stale or time.monotonic() >= deadline:
+            return {"alert_id": alert_id, "speak": _grant(alert_id, client)}
+        await asyncio.sleep(0.2)  # give the usual announcer a moment to claim it
 
 
 @router.get("/alerts")

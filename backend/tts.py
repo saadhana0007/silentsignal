@@ -6,6 +6,7 @@ falls back to the browser's speechSynthesis. Only alert TEXT is sent — no pati
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 from typing import Optional
@@ -17,6 +18,7 @@ from .config import settings
 log = logging.getLogger("silentsignal.tts")
 ELEVENLABS_URL = "https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
 TTS_TIMEOUT_S = 8.0
+_locks: dict[str, asyncio.Lock] = {}  # one ElevenLabs call per text at a time
 
 
 def audio_hash(text: str) -> str:
@@ -33,17 +35,31 @@ async def synthesize(text: str) -> Optional[str]:
     path = settings.audio_dir / f"{h}.mp3"
     if path.exists():
         return f"/audio/{h}.mp3"
-    try:
-        async with httpx.AsyncClient(timeout=TTS_TIMEOUT_S) as client:
-            r = await client.post(
-                ELEVENLABS_URL.format(voice_id=settings.elevenlabs_voice_id),
-                params={"output_format": "mp3_44100_128"},
-                headers={"xi-api-key": settings.elevenlabs_api_key, "accept": "audio/mpeg"},
-                json={"text": text, "model_id": settings.elevenlabs_model},
-            )
-            r.raise_for_status()
-        path.write_bytes(r.content)
-        return f"/audio/{h}.mp3"
-    except Exception as exc:
-        log.warning("ElevenLabs TTS failed (%s); dashboard will use speechSynthesis", type(exc).__name__)
-        return None
+    # Several dashboards asking for the same alert at once used to start parallel ElevenLabs
+    # calls, which hit its concurrency limit (429). Now the first one generates; the rest wait
+    # and reuse the file.
+    lock = _locks.setdefault(h, asyncio.Lock())
+    async with lock:
+        if path.exists():
+            return f"/audio/{h}.mp3"
+        try:
+            async with httpx.AsyncClient(timeout=TTS_TIMEOUT_S) as client:
+                for attempt in range(2):
+                    r = await client.post(
+                        ELEVENLABS_URL.format(voice_id=settings.elevenlabs_voice_id),
+                        params={"output_format": "mp3_44100_128"},
+                        headers={"xi-api-key": settings.elevenlabs_api_key, "accept": "audio/mpeg"},
+                        json={"text": text, "model_id": settings.elevenlabs_model},
+                    )
+                    if r.status_code == 429 and attempt == 0:
+                        await asyncio.sleep(1.5)  # busy: one retry
+                        continue
+                    break
+                r.raise_for_status()
+            path.write_bytes(r.content)
+            return f"/audio/{h}.mp3"
+        except Exception as exc:
+            log.warning("ElevenLabs TTS failed (%s); dashboard will use speechSynthesis", type(exc).__name__)
+            return None
+        finally:
+            _locks.pop(h, None)

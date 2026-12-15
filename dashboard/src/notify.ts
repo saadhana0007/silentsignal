@@ -158,6 +158,30 @@ async function drain(): Promise<void> {
   }
 }
 
+/* Across devices and sites (a laptop on localhost and on the Wi-Fi address, a phone), the
+   server picks the one dashboard that speaks each alert; the others only show it. */
+const CLIENT_ID = Math.random().toString(36).slice(2, 12);
+const claimed = new Set<number>();
+
+/** Ask the server whether this dashboard speaks `alert`. An older server without the
+ *  endpoint (or a network error) → speak, as before. */
+export async function claimAlert(alert: Alert): Promise<boolean> {
+  if (claimed.has(alert.id)) return true;
+  let speak = true;
+  try {
+    speak = (await api.announce(alert.id, CLIENT_ID)).speak;
+  } catch {
+    speak = true;
+  }
+  if (speak) claimed.add(alert.id);
+  return speak;
+}
+
+/** Whether this dashboard is the one that announced `alertId` (reminder chimes follow it). */
+export function announcedHere(alertId: number): boolean {
+  return claimed.has(alertId);
+}
+
 /** Queue a new alert's spoken reason (automatic announcements). */
 export function announceAlert(alert: Alert, lang: Lang): void {
   if (queue.some((q) => q.alert.id === alert.id)) return;
