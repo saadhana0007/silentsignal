@@ -7,6 +7,7 @@ from __future__ import annotations
 import logging
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -14,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import delete, select, update
 
 from .alerting import alert_dict
-from .config import settings
+from .config import ON_VERCEL, settings
 from .db import SessionLocal, init_db
 from .models import Alert, Bed, Feedback, SignalSample
 from .models import Baseline as BaselineRow
@@ -26,14 +27,24 @@ from .seed import seed
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 
-@asynccontextmanager
-async def lifespan(_: FastAPI):
+def _prepare() -> None:
+    settings.audio_dir.mkdir(parents=True, exist_ok=True)
+    if settings.database_url.startswith("sqlite:///"):
+        Path(settings.database_url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
     init_db()
     with SessionLocal() as s:
         if s.scalars(select(Bed).limit(1)).first() is None:
-            seed()  # demo-proof: a fresh checkout always has beds
-    settings.audio_dir.mkdir(parents=True, exist_ok=True)
+            seed()  # demo-proof: a fresh checkout (or a fresh Vercel instance) always has beds
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    _prepare()
     yield
+
+
+if ON_VERCEL:
+    _prepare()  # don't rely on the hosting platform running the startup hook
 
 
 app = FastAPI(title="SilentSignal API", version="0.1.0", lifespan=lifespan,
@@ -70,6 +81,13 @@ def _snapshot() -> dict:
         beds_ = [bed_summary(s, b) for b in s.scalars(select(Bed).order_by(Bed.id)).all()]
         open_ = [alert_dict(a) for a in s.scalars(select(Alert).where(Alert.status == "open").order_by(Alert.ts.desc())).all()]
     return {"type": "snapshot", "beds": beds_, "alerts": open_}
+
+
+@app.get("/snapshot")
+def snapshot() -> dict:
+    """Whole-ward state (beds + open alerts). Dashboards poll this where the live socket isn't
+    available (e.g. when the server is hosted on Vercel)."""
+    return _snapshot()
 
 
 @app.post("/demo/reset")

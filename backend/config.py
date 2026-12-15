@@ -17,9 +17,15 @@ def _env(name: str, default: str = "") -> str:
     return os.getenv(name, default).strip()
 
 
+# On Vercel the code folder is read-only; only /tmp is writable (and it is reset when the
+# server instance is recycled). Locally everything stays next to the code as before.
+ON_VERCEL = bool(os.getenv("VERCEL"))
+DATA_DIR = Path("/tmp/silentsignal") if ON_VERCEL else ROOT_DIR
+
+
 @dataclass(frozen=True)
 class Settings:
-    database_url: str = field(default_factory=lambda: _env("DATABASE_URL", f"sqlite:///{ROOT_DIR / 'silentsignal.db'}"))
+    database_url: str = field(default_factory=lambda: _env("DATABASE_URL", f"sqlite:///{DATA_DIR / 'silentsignal.db'}"))
     gemini_api_key: str = field(default_factory=lambda: _env("GEMINI_API_KEY"))
     gemini_model: str = field(default_factory=lambda: _env("GEMINI_MODEL", "gemini-3.5-flash-lite"))
     elevenlabs_api_key: str = field(default_factory=lambda: _env("ELEVENLABS_API_KEY"))
@@ -41,7 +47,7 @@ class Settings:
     ntfy_token: str = field(default_factory=lambda: _env("NTFY_TOKEN"))
     dashboard_url: str = field(default_factory=lambda: _env("DASHBOARD_URL"))
     cors_origins: list[str] = field(default_factory=lambda: [o.strip() for o in _env("CORS_ORIGINS", "*").split(",") if o.strip()])
-    audio_dir: Path = BACKEND_DIR / "audio_cache"
+    audio_dir: Path = (DATA_DIR / "audio_cache") if ON_VERCEL else BACKEND_DIR / "audio_cache"
 
 
 settings = Settings()

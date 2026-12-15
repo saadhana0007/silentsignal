@@ -20,3 +20,6 @@ demo/*.m4v
 .ipynb_checkpoints/
 *.tsbuildinfo
 ml/artifacts/adaption/
+.vercel
+.env*
+!.env.example

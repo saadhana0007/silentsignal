@@ -56,6 +56,7 @@ export const api = {
     }),
   audio: (alertId: number, lang: Lang) =>
     req<{ url: string | null }>(`/alerts/${alertId}/audio?lang=${lang}`, { method: "POST" }),
+  snapshot: () => req<{ beds: Bed[]; alerts: Alert[] }>("/snapshot"),
   announce: (alertId: number, client: string) =>
     req<{ speak: boolean }>(`/alerts/${alertId}/announce?client=${encodeURIComponent(client)}`, { method: "POST" }),
   shiftSummary: (id: string, lang: Lang) => req<ShiftSummary>(`/beds/${id}/shift-summary?lang=${lang}`),

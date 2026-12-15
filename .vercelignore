@@ -1,0 +1,14 @@
+# Only the API goes to the server project; the pages are separate Vercel projects.
+dashboard/
+bedside/
+ml/
+demo/
+scripts/
+.venv/
+node_modules/
+**/__pycache__/
+backend/tests/
+backend/audio_cache/
+*.db
+.env
+.env.*

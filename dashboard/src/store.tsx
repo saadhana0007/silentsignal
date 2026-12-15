@@ -1,5 +1,7 @@
 /* Live ward state: one WebSocket to the backend, reduced into beds + alerts.
-   Reconnects with backoff; a periodic REST refresh keeps "offline" detection honest. */
+   Reconnects with backoff; a periodic REST refresh keeps "offline" detection honest.
+   Where the socket never connects (the server hosted on Vercel has none), the dashboard
+   polls GET /snapshot every 2 s instead, and new open alerts still pop up and speak. */
 import { createContext, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { api, WS_URL } from "./api";
 import type { Alert, Bed, BedStateName, Lang, WsMsg } from "./types";
@@ -12,6 +14,7 @@ interface State {
   beds: Record<string, Bed>;
   alerts: Record<number, Alert>;
   newAlertIds: number[]; // queue consumed by the alert effects (sound / voice / notification)
+  primed: boolean; // a polled snapshot has arrived: alerts first seen after this are new
 }
 
 type Action =
@@ -19,9 +22,12 @@ type Action =
   | { kind: "beds"; beds: Bed[] }
   | { kind: "alerts"; alerts: Alert[] }
   | { kind: "alert"; alert: Alert }
-  | { kind: "consumed"; ids: number[] };
+  | { kind: "consumed"; ids: number[] }
+  | { kind: "poll"; beds: Bed[]; alerts: Alert[] };
 
-const initial: State = { beds: {}, alerts: {}, newAlertIds: [] };
+const initial: State = { beds: {}, alerts: {}, newAlertIds: [], primed: false };
+const POLL_MS = 2000;
+const POLL_AFTER_FAILED_SOCKETS = 2;
 
 function upsertAlert(s: State, a: Alert): State {
   const beds = { ...s.beds };
@@ -41,6 +47,17 @@ function reducer(s: State, a: Action): State {
       return { ...s, alerts: { ...s.alerts, ...Object.fromEntries(a.alerts.map((x) => [x.id, x])) } };
     case "alert":
       return upsertAlert(s, a.alert);
+    case "poll": {
+      // Alerts we hadn't seen before (after the first poll) are announced like socket alerts.
+      const fresh = s.primed ? a.alerts.filter((x) => x.status === "open" && !s.alerts[x.id]).map((x) => x.id) : [];
+      return {
+        ...s,
+        primed: true,
+        beds: Object.fromEntries(a.beds.map((b) => [b.id, b])),
+        alerts: { ...s.alerts, ...Object.fromEntries(a.alerts.map((x) => [x.id, x])) },
+        newAlertIds: fresh.length ? [...s.newAlertIds, ...fresh] : s.newAlertIds,
+      };
+    }
     case "consumed":
       return { ...s, newAlertIds: s.newAlertIds.filter((id) => !a.ids.includes(id)) };
     case "ws": {
@@ -48,7 +65,7 @@ function reducer(s: State, a: Action): State {
       switch (m.type) {
         case "demo_reset":
           // A fresh reset deletes all alerts on the server; the snapshot that follows refills the beds.
-          return m.fresh ? { ...s, alerts: {}, newAlertIds: [] } : s;
+          return m.fresh ? { ...s, alerts: {}, newAlertIds: [], primed: false } : s;
         case "snapshot":
           return {
             ...s,
@@ -146,12 +163,33 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let ws: WebSocket | null = null;
     let timer: number | undefined;
     let ping: number | undefined;
+    let poll: number | undefined;
     let stopped = false;
+    let everOpened = false;
+    let failed = 0;
+
+    const pollOnce = () =>
+      api.snapshot()
+        .then((snap) => {
+          dispatch({ kind: "poll", beds: snap.beds, alerts: snap.alerts });
+          setConn("live");
+        })
+        .catch(() => setConn("down"));
+    const startPolling = () => {
+      if (poll !== undefined || stopped) return;
+      void pollOnce();
+      poll = window.setInterval(pollOnce, POLL_MS);
+    };
 
     const open = () => {
       setConn("connecting");
       ws = new WebSocket(WS_URL);
       ws.onopen = () => {
+        everOpened = true;
+        if (poll !== undefined) {
+          window.clearInterval(poll);
+          poll = undefined;
+        }
         retry.current = 0;
         setConn("live");
         ping = window.setInterval(() => ws?.readyState === WebSocket.OPEN && ws.send("ping"), 20000);
@@ -166,6 +204,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ws.onclose = () => {
         window.clearInterval(ping);
         if (stopped) return;
+        if (!everOpened && ++failed >= POLL_AFTER_FAILED_SOCKETS) {
+          startPolling(); // no live socket on this server: poll instead, and stop retrying
+          return;
+        }
         setConn("down");
         const delay = Math.min(10000, 500 * 2 ** retry.current++);
         timer = window.setTimeout(open, delay);
@@ -177,6 +219,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       stopped = true;
       window.clearTimeout(timer);
       window.clearInterval(ping);
+      window.clearInterval(poll);
       ws?.close();
     };
   }, []);
